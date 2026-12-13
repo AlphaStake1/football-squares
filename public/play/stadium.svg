@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 225" preserveAspectRatio="none">
+<defs>
+ <linearGradient id="night" x2="0" y2="1">
+ <stop stop-color="#071525"/><stop offset=".58" stop-color="#264670"/><stop offset="1" stop-color="#050d1c"/>
+ </linearGradient>
+ <pattern id="led" width="7" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2.4" fill="#efffff"/></pattern>
+ <pattern id="stands" width="41" height="14" patternUnits="userSpaceOnUse">
+ <path d="M0 0H41M0 7H41" stroke="#274467" stroke-width="3"/>
+ <path d="M1 1h4m3 0h1m6 0h5m10 1h2m5 0h2M3 8h1m8 1h3m4 0h1m5-1h5m2 1h2" stroke="#81bdd2" stroke-width="2"/>
+ <path d="M6 3h2m18-2h2M8 9h1m25-1h3" stroke="#fff" stroke-width="2"/>
+ </pattern>
+ <radialGradient id="bloom"><stop stop-color="#daffff" stop-opacity=".95"/><stop offset=".26" stop-color="#85caff" stop-opacity=".66"/><stop offset="1" stop-color="#49a2ff" stop-opacity="0"/></radialGradient>
+ <linearGradient id="shade" x1="0" x2="1" y2="0"><stop stop-color="#031426" stop-opacity="0"/><stop offset=".28" stop-color="#071222" stop-opacity=".74"/><stop offset=".5" stop-color="#050f1e" stop-opacity=".93"/><stop offset=".72" stop-color="#071222" stop-opacity=".74"/><stop offset="1" stop-color="#031426" stop-opacity="0"/></linearGradient>
+ <g id="side">
+ <path d="M-30 34 Q195 149 601 149V225H-30Z" fill="#0b1e35"/>
+ <path d="M-30 40 Q195 149 601 149V198 Q240 203 -30 147Z" fill="url(#stands)" opacity=".75"/>
+ <g fill="none"><path d="M-30 34Q195 149 601 149" stroke="#69bdff" stroke-width="5"/>
+ <path d="M-30 37Q195 152 601 152" stroke="white" stroke-width="1"/>
+ <path d="M-30 83Q216 172 601 172" stroke="#021320" stroke-width="15"/>
+ <path d="M-30 84Q216 173 601 173" stroke="#6bceff" stroke-width="3"/>
+ <path d="M-30 138Q177 193 601 193" stroke="#071325" stroke-width="10"/></g>
+ <g transform="translate(42 12) rotate(19)">
+ <path d="M15 28v45m53-45v45M16 29l52 44m0-44L16 73" stroke="#384d5e" stroke-width="4"/>
+ <rect x="-2" y="-2" width="88" height="34" fill="#152439"/>
+ <rect width="84" height="30" fill="url(#led)"/>
+ <ellipse cx="42" cy="15" rx="145" ry="90" fill="url(#bloom)"/>
+ <path d="M0 10 300 130 100 157 30 30Z" fill="#a2dcff" opacity=".12"/>
+ </g>
+ <g transform="translate(205 70) scale(.58) rotate(13)">
+ <rect width="84" height="30" fill="url(#led)"/><ellipse cx="42" cy="15" rx="120" ry="65" fill="url(#bloom)"/>
+ </g>
+ <path d="M0 178Q218 204 600 202V225H0Z" fill="#155554"/>
+ <path d="M0 180Q218 206 600 204M105 194 42 225m140-27-48 27m119-24-30 24m107-22-23 22" fill="none" stroke="#c5e4e2" stroke-width="2" opacity=".45"/>
+ </g>
+</defs>
+<rect width="1200" height="225" fill="url(#night)"/><use xlink:href="#side"/><use xlink:href="#side" transform="translate(1200) scale(-1 1)"/><rect width="1200" height="225" fill="url(#shade)"/>
+</svg>

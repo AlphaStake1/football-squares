@@ -1,0 +1,171 @@
+import {beforeEach, afterEach, test} from 'node:test'
+import assert from 'node:assert/strict'
+import {createGame, lock, advance, quickPick} from '../public/play/engine.mjs'
+let loadClub, saveClub, recordGame, recordArcade, shareGame, readChallenge
+let version = 0
+const now = Date.now
+
+async function init() {
+  const mod = await import(`../public/play/club.mjs?test=${++version}`)
+  ;({loadClub, saveClub, recordGame, recordArcade, shareGame, readChallenge} = mod)
+}
+
+beforeEach(async () => {
+  let raw
+  globalThis.localStorage = {setItem(_,val) {raw = val}, getItem() {return raw ?? null}}
+  globalThis.location = new URL('https://example.org/f/play/?hidden=1#old')
+  await init()
+})
+afterEach(() => {
+  delete globalThis.localStorage
+  delete globalThis.location
+  Date.now = now
+})
+
+function play(seed) {
+  let game = lock(quickPick(createGame(seed)))
+  for (let i=0; i<4; i++) game = advance(game)
+  return game
+}
+
+test('quarter wins, daily bonuses, history and replay limits survive reload', async () => {
+  const c = loadClub()
+  const g = play(123)
+  assert.equal(recordGame(c, createGame(123)), 0)
+  assert.equal(recordGame(c, g), 55 + 40*g.quarters.filter(q=>q.hit).length)
+  assert.equal(c.streak, 1)
+  assert.equal(c.boards, 1)
+  assert.equal(recordGame(c, g), 0)
+  await init()
+  assert.deepEqual(loadClub(), c)
+  assert.deepEqual(c.history[0].picks, g.picks)
+  for(let i=0; i<14; i++) recordGame(c,play(i))
+  assert.equal(c.history.length, 12)
+  assert.equal(recordGame(c, g), 0)
+  assert.equal(c.level, 1+Math.floor(c.xp/100))
+})
+
+test('UTC streak rolls across midnight, resets after a day off and pays goals once', () => {
+  let time = Date.UTC(2026, 1, 10, 23, 59)
+  Date.now = () => time
+  const c = loadClub()
+  assert.equal(recordArcade(c,'kick',10), 11)
+  assert.equal(recordArcade(c,'rush',100), 35)
+  assert.equal(recordArcade(c,'rush',30), 13)
+  assert.deepEqual(c.best,{kick:10,rush:100})
+  time += 120000
+  assert.equal(recordArcade(c,'kick',200), 25)
+  assert.equal(c.streak, 2)
+  assert.equal(c.daily.runs, 1)
+  time += 2*86400000
+  assert.equal(loadClub().streak, 0)
+  recordArcade(c,'rush',0)
+  assert.equal(c.streak, 1)
+  assert.equal(c.longest, 2)
+  assert.equal(recordArcade(c,'__proto__',123), 0)
+  assert.equal(recordArcade(c,'rush',-1), 0)
+})
+
+test('invalid storage and storage failures leave a safe playable session', async () => {
+  localStorage.setItem('x','{')
+  assert.equal(loadClub().name,'Rookie')
+  localStorage.setItem('x',JSON.stringify({name:'<img>',level:99,history:[{},null],xp:-20,best:{kick:'foo'}}))
+  const c = loadClub()
+  assert.equal(c.name,'Rookie')
+  assert.equal(c.level,1)
+  assert.equal(c.history.length,0)
+  delete globalThis.localStorage
+  c.name = 'Gameday'
+  assert.equal(saveClub(c),false)
+  assert.equal(loadClub().name,'Gameday')
+})
+
+test('portable challenge with Unicode nickname and no unrelated URL state', async () => {
+  const c = loadClub()
+  c.name = 'Max 你好'
+  const g = play(4294967295)
+  const link = await shareGame(g,c)
+  assert.ok(!link.includes('hidden'))
+  location.href = link
+  assert.deepEqual(readChallenge(),{seed:g.seed,match:g.match,name:c.name,picks:g.picks})
+  const rival = {...readChallenge(),picks:[g.quarters[0].index]}
+  recordGame(c,g,rival)
+  assert.equal(c.duel.host,g.quarters.filter(q=>q.index===rival.picks[0]).length)
+  assert.equal(c.duel.guest,c.hits)
+})
+
+test('malformed challenges, HTML, invalid seeds and duplicate squares are rejected', () => {
+  for (const obj of [[2,1,'<script>',[]],[2,1,'test',[2,2]],[2,0,'Hi',[0,1,2,3]],[2,0,'Hi',[100]],
+    [0,4,'Hi',[]], [4294967296,1,'Hi',[]],[-1,1,'Hi',[]], [1,2,'A'.repeat(20),[]],{},null]) {
+    location.hash = '#challenge='+encodeURIComponent(JSON.stringify(obj))
+    assert.equal(readChallenge(),null)
+  }
+  location.hash = '#challenge=%'
+  assert.equal(readChallenge(),null)
+})
+
+test('stale tab preserves previous results and cannot re-award an old board', async () => {
+  const stale = loadClub()
+  const other = loadClub()
+  const board = play(5)
+  recordGame(other,board)
+  recordArcade(other,'kick',22)
+  assert.equal(recordGame(stale,board),0)
+  recordArcade(stale,'rush',19)
+  assert.deepEqual(stale.best,{kick:22,rush:19})
+  assert.equal(stale.boards,1)
+  assert.equal(stale.xp,other.xp+26)
+  // A limited visible history must not limit duplicate protection.
+  stale.history = []
+  stale.seen = [...Array.from({length:510}, (_,i)=>String(i+10)+':0'),...stale.seen]
+  saveClub(stale)
+  await init()
+  assert.equal(recordGame(loadClub(),board),0)
+})
+
+test('quota failure keeps the latest results for this session', () => {
+  const c = loadClub()
+  recordArcade(c,'kick',12)
+  localStorage.setItem = () => {throw Error('Quota')}
+  recordArcade(c,'rush',7)
+  assert.deepEqual(loadClub().best,{kick:12,rush:7})
+  recordArcade(c,'kick',18)
+  assert.deepEqual(loadClub().best,{kick:18,rush:7})
+})
+
+test('lounge presents valid challenge actions and mirrors board tile numbers and home-first scores',async () => {
+  const {mountClub} = await import(`../public/play/club.mjs?test=${version}`)
+  const c = loadClub()
+  const root = {innerHTML:'',addEventListener(){}}
+  const teams = Array(4).fill({home:{abbr:'SEA',city:'Seattle'},away:{abbr:'PHX',city:'Phoenix'}})
+  const show = game => mountClub(root,{club:c,game,teams,view:'lounge'})()
+  const empty = createGame(2)
+  show(empty)
+  assert.ok(root.innerHTML.includes('Choose squares'))
+  assert.ok(!root.innerHTML.includes('Share link'))
+  await assert.rejects(shareGame(empty,c))
+  location.hash = '#challenge='+encodeURIComponent(JSON.stringify([0,0,'Rookie',[]]))
+  assert.equal(readChallenge(),null)
+  const board = {...play(2),picks:[0,8,99]}
+  recordGame(c,board)
+  show(board)
+  assert.match(root.innerHTML,/<b>01<\/b><b>09<\/b><b>100<\/b>/)
+  assert.ok(root.innerHTML.includes(`SEA ${board.quarters[3].home} &nbsp;–&nbsp; ${board.quarters[3].away} PHX`))
+  assert.ok(root.innerHTML.includes('Share link'))
+})
+
+test('quarter calls use incremental points and reward only a fresh board', async () => {
+  const {correctCalls}=await import('../public/play/club.mjs')
+  const c=loadClub()
+  const game=play(222)
+  const scores=[[14,0],[14,7],[17,10],[24,10]]
+  const quarters=game.quarters.map((q,i)=>({...q,home:scores[i][0],away:scores[i][1]}))
+  const calls=['home','away','tie','home']
+  assert.equal(correctCalls(quarters,calls),4)
+  assert.equal(correctCalls(quarters,['tie','home','away',null]),0)
+  assert.equal(correctCalls(quarters),0)
+  const hits=quarters.filter(q=>game.picks.includes(q.index)).length
+  const result={...game,quarters}
+  assert.equal(recordGame(c,result,null,calls),25+hits*40+30+40)
+  assert.equal(recordGame(c,result,null,calls),0)
+})

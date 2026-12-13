@@ -1,96 +1,44 @@
-# Crypto Squares — Football Board
-> A modern, crypto-native spin on [Football Squares](https://en.wikipedia.org/wiki/Super_Bowl_squares).
+# Football Squares
 
-An open-source platform where players claim grid squares (free or paid), track live scores, and receive automated on-chain payouts—fully auditable, fully transparent.
+[Play Football Squares](https://alphastake1.github.io/football-squares/) in a desktop or mobile browser. All four matchups are simulated. Play is free, with no wallet, cash entry or payout.
 
----
+## Game day
 
-## ✨ Key Features
+1. Pick a matchup and claim one to three numbered tiles, or use Quick pick. Tap a selected tile again to remove it. Keyboard players can move with the arrow keys, Home and End, then select with Space or Enter.
+2. Lock your picks to shuffle the digits along the top and left edges of the board. The tile number stays the same.
+3. Play four quarters, one at a time or automatically. If the score is 17–13, the winning tile sits at home column 7 and away row 3. The final score includes overtime when needed. Select any quarter in the game log to inspect its score and winner.
+4. Earn 25 XP per new board, 40 per winning square each quarter and 10 per correct quarter call. A call compares points scored in that quarter alone. Replays award no extra board XP.
 
-| ⭐ = already live | Module | What it Delivers |
-|------------------|--------|------------------|
-| ⭐ | **Multi-Board Engine** | Run parallel grids (Sunday Night, Monday Night, Thursday Night) and season-long leaderboards. |
-| ⭐ | **Free vs Paid Segregation** | Separate sweepstakes (free/NFT prizes) from cash boards (escrow + auto-refund if unsold). |
-| ⭐ | **Forward / Backward / +5 Rules**¹ | Flexible rule sets with a 60 / 40 split, bonus squares, and OT variants. |
-| ⭐ | **On-Chain Randomizer** | Seeded RNG commits to the blockchain for provably fair digit assignment. |
-| ⭐ | **Non-custodial Wallet Connect** | Users connect or generate Bitcoin, Solana, or EVM wallets *client-side only*. |
-|   | **NFT Mint & Showcase** | Collectible overlays and trophy cabinet for winners. |
-| ⭐ | **Admin Panel** | Create boards, set cut-off, trigger **All Bets Off** refunds, manage payouts, export logs. |
+## Play together
 
-<sub>¹ Forward = read **home→away** digits. Backward = **away→home**. “+5” = each digit + 5 (mod 10) bonus square.</sub>
+- **Game night** gives two to four people their own picks on one device. Take turns, then follow the standings. The first seat earns profile progress.
+- **Sports lounge** includes a daily matchup, goals, a game history and pass-and-play rematches. Daily goals refresh at midnight UTC.
+- **Challenge links** carry the matchup, simulation seed, nickname and picks in the URL fragment. Share with people you trust. A friend can make their own picks, play the same game and compare hits. Each browser tracks its own result. There's no account, chat server or synchronized leaderboard.
+- **Arcade** offers Field Goal and Route Rush. Aim a kick against the wind or repeat a growing sequence using taps or arrow keys.
 
----
+Your browser stores your current board, XP, achievements, streaks and personal bests locally. Clearing site data erases them. With storage disabled, progress lasts only for the current session. Results are for friendly play and can be reproduced from a seed.
 
-## 🏗 Tech Stack
+## Development
 
-| Layer | Stack |
-|-------|-------|
-| **Front-end** | Next.js 13.5 + React 18, Tailwind CSS, WalletConnect v2, Solana Wallet Adapter, Socket.io |
-| **Back-end** | Node.js 20 + NestJS API, TypeScript, PostgreSQL (Prisma ORM), **Redis** *(pub/sub for live-score pushes)* |
-| **Blockchain** | EVM (Polygon) via ethers.js, Solana via `@solana/web3.js`, Bitcoin Taproot via bitcoinjs-lib |
-| **NFT** | Metaplex (Solana) + ERC-721 (EVM) collectibles |
-| **DevOps** | Docker Compose, GitHub Actions CI/CD, AWS Fargate |
+The public game is a standalone HTML, CSS and JavaScript app with no runtime packages or external services. Run these commands from the repository root.
 
----
+```sh
+python -m http.server 8000 --bind 127.0.0.1 --directory public/play
+```
 
-## ⚙️ Local Dev Quick-Start
+Open [the local game](http://127.0.0.1:8000/). For tests, use Node 22 or later and Python 3.11 or later with Playwright installed in an isolated environment.
 
+```sh
+node --test tests/*.test.mjs
+python -m pip install playwright==1.55.0
+python -m playwright install --only-shell chromium
+python tests/browser.py
+```
 
-# 1. Clone
-git clone https://github.com/AlphaStake1/football_board.git
-cd football_board
+The browser suite starts its own loopback server. To use an existing Chromium executable, set CHROMIUM_PATH. Pull requests run both test suites. The workflow deploys only public/play from main to GitHub Pages after checks pass. The separate Next.js shell embeds the game and retains the legacy guides. It is outside the Pages artifact.
 
-# 2. Environment
-cp .env.example .env   # fill `DB_URL`, `CHAIN_IDS`, etc.
+## Credits
 
-# 3. Install deps  (ensure pnpm ≥ 8 is installed)
-pnpm i
+Barlow and Barlow Condensed by the Barlow Project Authors are bundled under the [SIL Open Font License](public/play/OFL.txt).
 
-# 4. Docker up
-docker compose up --build
-
-# 5. Seed DB (optional demo data)
-pnpm prisma db seed
-
-# 6. Run unit tests
-pnpm test
-
-
-App: http://localhost:3000
-
-GraphQL: http://localhost:4000/graphql
-
-🖼 Live Demo / Screenshots
-Claiming a Square	Admin Panel (board controls)
-
-Try the hosted demo here → LIVE_URL
-
-pnpm test          # jest + ts-jest unit + integration
-pnpm e2e           # Playwright E2E
-
-🚧 Roadmap
-Mobile PWA mode
-
-Lightning-network payouts
-
-Multi-chain NFT gallery
-
-MPC / social-recovery wallet option
-
-See /docs/ROADMAP.md for milestone tracking.
-
-🤝 Contributing
-We welcome issues, PRs, and ideas!
-
-Fork → feature branch (git checkout -b feat/my-feature)
-
-pnpm lint && pnpm test
-
-Open a PR following our template.
-
-See CONTRIBUTING.md or join the discussion tab.
-
-📝 License
-Apache-2.0 — see LICENSE.
-
-© 2025 Alpha Stake LLC • Open-sourcing Football Squares for the crypto age.
+Copyright 2025 Alpha Stake LLC. The project is licensed under Apache-2.0.

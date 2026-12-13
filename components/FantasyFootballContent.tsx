@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import SidebarAds from './SidebarAds';
 import { 
   Trophy, 
   Users, 
@@ -286,19 +287,22 @@ const FantasyFootballContent = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Hero Section */}
         <div className="text-center mb-16">
-          <h1 className="text-5xl font-bold text-[#002244] dark:text-white mb-6 transition-colors duration-300">
+          <h1 className="text-4xl sm:text-5xl font-bold text-[#002244] dark:text-white mb-6 transition-colors duration-300">
             Fantasy Football Guide
           </h1>
           <p className="text-xl text-[#708090] dark:text-[#96abdc] max-w-3xl mx-auto mb-8 transition-colors duration-300">
-            Master the season-long game of "draft-manage-score-repeat." Learn everything you need to know 
-            to dominate your fantasy football league from draft day to championship glory.
+            Compare league platforms, learn how scoring works and build a draft plan.
           </p>
           <div className="flex justify-center">
             <div className="bg-gradient-to-r from-[#ed5925] to-[#96abdc] p-1 rounded-full">
-              <button className="bg-white dark:bg-[#002244] text-[#002244] dark:text-white px-8 py-3 rounded-full font-bold hover:bg-gray-50 dark:hover:bg-[#004953] transition-colors duration-200 inline-flex items-center gap-2">
-                <Trophy className="w-5 h-5" />
-                Start Your Fantasy Journey
-              </button>
+              <a
+                href="#fantasy-guide"
+                onClick={() => setActiveTab('getting-started')}
+                className="bg-white dark:bg-[#002244] text-[#002244] dark:text-white px-8 py-3 rounded-full font-bold hover:bg-gray-50 dark:hover:bg-[#004953] transition-colors duration-200 inline-flex items-center gap-2"
+              >
+                <Trophy className="w-5 h-5" aria-hidden="true" />
+                Start the five-step checklist
+              </a>
             </div>
           </div>
         </div>
@@ -309,9 +313,11 @@ const FantasyFootballContent = () => {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
+              aria-pressed={activeTab === tab.id}
+              aria-controls="fantasy-guide"
               className={`flex items-center gap-2 px-6 py-3 rounded-full font-semibold transition-all duration-200 ${
                 activeTab === tab.id
-                  ? 'bg-gradient-to-r from-[#ed5925] to-[#96abdc] text-white shadow-lg'
+                  ? 'bg-[#004953] text-white shadow-lg'
                   : 'bg-white dark:bg-[#002244] text-[#708090] dark:text-[#96abdc] hover:text-[#002244] dark:hover:text-white hover:bg-gray-50 dark:hover:bg-[#004953] border border-gray-200 dark:border-[#004953]'
               }`}
             >
@@ -322,7 +328,7 @@ const FantasyFootballContent = () => {
         </div>
 
         {/* Tab Content */}
-        <div className="bg-white dark:bg-[#002244] rounded-2xl shadow-lg overflow-hidden transition-colors duration-300">
+        <div id="fantasy-guide" tabIndex={-1} className="scroll-mt-28 bg-white dark:bg-[#002244] rounded-2xl shadow-lg overflow-hidden transition-colors duration-300">
           
           {/* The Basics Tab */}
           {activeTab === 'basics' && (
@@ -467,12 +473,11 @@ const FantasyFootballContent = () => {
                 {platforms.map((platform) => (
                   <div
                     key={platform.id}
-                    className={`bg-white dark:bg-[#002244] border-2 rounded-xl p-6 cursor-pointer transition-all duration-300 hover:shadow-xl transform hover:-translate-y-1 ${
+                    className={`bg-white dark:bg-[#002244] border-2 rounded-xl p-6 transition-all duration-300 hover:shadow-xl transform hover:-translate-y-1 ${
                       selectedPlatform === platform.id 
                         ? 'border-[#ed5925] shadow-lg' 
                         : 'border-gray-200 dark:border-[#004953] hover:border-[#ed5925]'
                     }`}
-                    onClick={() => setSelectedPlatform(selectedPlatform === platform.id ? null : platform.id)}
                   >
                     <div className="text-center mb-4">
                       <div className={`bg-gradient-to-r ${platform.color} w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3`}>
@@ -498,6 +503,14 @@ const FantasyFootballContent = () => {
                         </p>
                       </div>
 
+                      <button
+                        type="button"
+                        aria-expanded={selectedPlatform === platform.id}
+                        onClick={() => setSelectedPlatform(selectedPlatform === platform.id ? null : platform.id)}
+                        className="py-2 text-sm font-semibold text-[#004953] underline underline-offset-4 dark:text-teal-200"
+                      >
+                        {selectedPlatform === platform.id ? 'Hide' : 'Show'} {platform.name} features
+                      </button>
                       {selectedPlatform === platform.id && (
                         <div className="mt-4 pt-4 border-t border-gray-200 dark:border-[#004953] animate-fade-in">
                           <h4 className="font-semibold text-[#ed5925] text-sm mb-2">Unique Features:</h4>
@@ -760,6 +773,8 @@ const FantasyFootballContent = () => {
             </div>
           )}
         </div>
+
+        <SidebarAds />
 
         {/* Fantasy Platform Selection */}
         <div className="mt-16">
