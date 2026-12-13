@@ -1,21 +1,23 @@
-
-import FaqContent from '@/components/FaqContent';
-import Header from '@/components/Header';
-import Footer from '@/components/Footer';
+import GameGuide from '@/components/GameGuide';
 
 export const metadata = {
-  title: 'FAQ | Football Squares - Frequently Asked Questions',
-  description: 'Find answers to all your questions about Football Squares NFTs, gameplay, payouts, Community Board Leaders, VIP membership, and more.',
+  title: 'Frequently asked questions | Football Squares',
+  description: "How free games, friend challenges and local progress work.",
 };
 
-const FaqPage = () => {
+export default function Page() {
   return (
-    <div className="min-h-screen bg-[#faf9f5] dark:bg-[#444341] transition-colors duration-300">
-      <Header />
-      <FaqContent />
-      <Footer />
-    </div>
+    <GameGuide
+      title="Frequently asked questions"
+      intro={metadata.description}
+      sections={[
+        ["Is there a fee?","No. All four matchups are simulated. No real wagers, wallets, NFTs or payouts are part of this game."],
+        ["Where is my progress?","The browser keeps your board, streak and profile on this device for this website. Other devices, private windows and different website addresses have separate records. Clearing site data resets progress."],
+        ["How do friend links work?","A link contains a nickname, board seed, matchup and picks. Send it to someone you trust. They pick their own squares, then see how the results compare. No live connection is needed."],
+        ["How can I play together?","Use Game night for up to four people on one board. The first seat earns profile XP. Pass & play in the lounge lets someone else try a finished board and compare the number of hits."],
+        ["What happens at midnight?","The daily matchup and goals reset at midnight UTC. Complete a new board or an arcade game each day to keep your streak going."],
+        ["Why is a replay identical?","The same board seed and matchup produce the same score and digits. Your picks never change the simulation. Choose a new matchup to generate a new board."],
+      ]}
+    />
   );
-};
-
-export default FaqPage;
+}

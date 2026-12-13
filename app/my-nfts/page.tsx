@@ -1,22 +1,19 @@
-import dynamic from 'next/dynamic';
-import Header from '@/components/Header';
-import Footer from '@/components/Footer';
-
-const MyNFTsContent = dynamic(() => import('@/components/MyNFTsContent'), {
-  ssr: false,
-});
+import GameGuide from '@/components/GameGuide';
 
 export const metadata = {
-  title: 'My NFTs | Football Squares Collection',
-  description: 'View your Football Squares NFT collection and learn about creating unique digital assets for your game squares.',
+  title: 'Player collection | Football Squares',
+  description: "This game uses local achievements. You can play and collect badges without a wallet or NFT.",
 };
 
-export default function MyNFTsPage() {
+export default function Page() {
   return (
-    <div className="min-h-screen bg-[#faf9f5] dark:bg-[#1a1a2e] transition-colors duration-300">
-      <Header />
-      <MyNFTsContent />
-      <Footer />
-    </div>
+    <GameGuide
+      title="Player collection"
+      intro={metadata.description}
+      sections={[
+        ["Your badges","Open your player profile in the top right of the game to see achievements for finishing boards, winning quarters and playing arcade games."],
+        ["Your progress","Visit the lounge to track goals and earn XP. Badges stay in your browser and have no cash value."],
+      ]}
+    />
   );
 }

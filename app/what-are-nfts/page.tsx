@@ -1,18 +1,19 @@
-import { WhatAreNftsContent } from "@/components/WhatAreNftsContent";
-import Header from '@/components/Header';
-import Footer from '@/components/Footer';
+import GameGuide from '@/components/GameGuide';
 
 export const metadata = {
-  title: 'What Are NFTs? | Football Squares Digital Assets Guide',
-  description: 'Learn about NFTs, how they work in Football Squares, and discover Sol Incinerator for burning your digital assets on Solana.',
+  title: 'Player rewards | Football Squares',
+  description: "This game uses local achievements. You can play and collect badges without a wallet or NFT.",
 };
 
-export default function WhatAreNftsPage() {
+export default function Page() {
   return (
-    <div className="min-h-screen bg-[#faf9f5] dark:bg-[#444341] transition-colors duration-300">
-      <Header />
-      <WhatAreNftsContent />
-      <Footer />
-    </div>
+    <GameGuide
+      title="Player rewards"
+      intro={metadata.description}
+      sections={[
+        ["Your badges","Open your player profile in the top right of the game to see achievements for finishing boards, winning quarters and playing arcade games."],
+        ["Your progress","Visit the lounge to track goals and earn XP. Badges stay in your browser and have no cash value."],
+      ]}
+    />
   );
 }
