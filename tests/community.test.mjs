@@ -5,7 +5,7 @@ import {
   access, remember, forget, balance, countFinish, fromLink, guestLink, hostStats,
   maxFill, openSeats, preferences, preview, requestRoom, savePreferences, seatCap,
 } from '../public/play/community-data.mjs'
-import { coachRoom } from '../public/play/community-views.mjs'
+import { coachRoom, roomStandings } from '../public/play/community-views.mjs'
 import { announcements, roomPath, roomLifetime } from '../public/play/room-options.mjs'
 import { hostStyles, hostTip, playExamples, roomStage } from '../public/play/community-coach.mjs'
 
@@ -81,6 +81,37 @@ test('room and local wallet balances remain distinct at all caps',()=>{
   })
   assert.equal(balance({...room,rules:{tier:5}}).start,500000)
   assert.equal(balance({...room,cap:6}).start,600000)
+})
+
+test('standings count repeat hits and both regulation and overtime, with tied ranks',()=>{
+  const r = {
+    ...room,players:[...room.players,{picks:[7]},{picks:[28]}],
+    quarters:[{index:1},{index:5},{index:1},{index:7,regulation:{index:5}}],
+    statement:{totals:[2700,4100,2500,0],host:500,crowd:900},
+  }
+  assert.deepEqual(roomStandings(r),[
+    {seat:0,rank:1,tied:true,hits:2,wins:['Q1','Q3'],prize:2700},
+    {seat:1,rank:1,tied:true,hits:2,wins:['Q2','Q4'],prize:4100},
+    {seat:2,rank:3,tied:false,hits:1,wins:['OT'],prize:2500},
+    {seat:3,rank:4,tied:false,hits:0,wins:[],prize:0},
+  ])
+  // Final totals belong to each original seat even when the displayed order changes.
+  const rows = roomStandings({...r,quarters:[{index:5},{index:5},{index:99},{index:5}]})
+  assert.deepEqual(rows.map(x=>[x.seat,x.rank,x.hits,x.prize]),
+    [[1,1,3,4100],[0,2,0,2700],[2,2,0,2500],[3,2,0,0]])
+})
+
+test('nothing from an unplayed period or unsettled prize appears in standings',()=>{
+  const r = {...room,quarters:[{index:5},{index:99},{index:1},{regulation:{index:5},index:1}]}
+  for (const state of [{locked:false},{turn:0}]) {
+    for (const row of roomStandings({...r,...state})) {
+      assert.equal(row.rank,null)
+      assert.equal(row.prize,null)
+      assert.equal(row.hits,0)
+    }
+  }
+  const midway = roomStandings({...r,turn:2})
+  assert.deepEqual(midway.map(row=>[row.seat,row.wins,row.rank,row.prize]),[[1,['Q1'],1,null],[0,[],2,null]])
 })
 
 test('practice calculator honors crowd, qualification, VIP capacity and group bonus',()=>{

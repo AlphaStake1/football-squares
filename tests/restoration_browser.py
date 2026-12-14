@@ -159,6 +159,7 @@ def credit_flow(context, page, base):
     sn(page, fixture)
     expect(page.locator("#modal")).to_contain_text("Replay")
     action(page, "accept")
+    expect(page.locator('[data-action="tiers"]')).to_have_count(0)
     action(page, "quick")
     action(page, "lock")
     for _ in range(4):
@@ -167,6 +168,99 @@ def credit_flow(context, page, base):
     assert saved(page, BANK) == original
     assert saved(page, CLUB)["xp"] == club["xp"]
     assert saved(page, SEASON)["games"] == season["games"]
+    assert saved(page)["config"]["replay"]
+    route(page, "active")
+    page.locator('[data-list="credit"]').click()
+    page.locator("[data-resume]").click()
+    expect(page.locator(".summary")).to_be_visible()
+    assert saved(page)["config"]["tier"]==10
+    assert saved(page)["config"]["digest"]==data["digest"]
+    action(page,"receipt")
+    expect(page.locator("#modal")).to_contain_text("Practice breakdown")
+
+
+def keyboard_entry(page, base):
+    page.goto(base+"#board")
+    week(page, 3, 10)
+    first_game(page)
+    action(page,"quick")
+    picks=saved(page)["game"]["picks"]
+    # Simulate only this game's saves failing. No browser data is deleted.
+    page.evaluate("""([board,bank])=>{
+      const save=Storage.prototype.setItem;
+      window.blockWrite=bank;
+      Storage.prototype.setItem=function(key,v){
+        if(key===window.blockWrite)throw new DOMException('Full','QuotaExceededError');
+        return save.call(this,key,v);
+      };
+    }""",[GAME,BANK])
+    action(page,"lock")
+    page.locator("#modal [data-action=accept]").press("Enter")
+    expect(page.locator("#modalTitle")).to_have_text("Entry paused")
+    page.keyboard.press("Escape")
+    assert saved(page,BANK) is None
+    page.evaluate("k=>window.blockWrite=k",GAME)
+    action(page,"lock")
+    page.locator("#modal [data-action=accept]").press("Enter")
+    expect(page.locator("[data-action=advance]")).to_be_focused()
+    require_credit(page,495000)
+    assert saved(page)["game"]["phase"]=="picking"
+    page.reload()
+    advance=page.locator("[data-action=advance]")
+    expect(advance).to_be_visible()
+    restored=saved(page)
+    assert restored["game"]["picks"]==picks and restored["game"]["phase"]=="playing"
+    for _ in range(4):
+        advance.press("Enter")
+    expect(page.locator(".summary")).to_be_visible()
+    finish=page.locator(".ticket [data-action=schedule]")
+    expect(finish).to_be_focused()
+    assert finish.evaluate("""el=>{
+        const nav=document.querySelector('.nav nav');
+        const bottom=getComputedStyle(nav).position==='fixed'?nav.getBoundingClientRect().top:innerHeight;
+        const r=el.getBoundingClientRect();
+        return r.top>=0 && r.bottom<=bottom;
+    }""")
+    assert [e["kind"] for e in saved(page,BANK)["entries"]]==["Prize","Entry","Starter pack"]
+
+
+def tier_flow(page, base):
+    page.goto(base+"#board")
+    week(page, 6, 0)
+    first_game(page)
+    action(page, "quick")
+    before=saved(page)
+    action(page, "tiers")
+    fit(page)
+    expect(page.locator('[data-action="setTier"][data-id="1000"]')).to_be_disabled()
+    page.locator('[data-action="setTier"][data-id="20"]').click()
+    draft=saved(page)
+    assert draft["config"]["tier"] == 20
+    for field in ("markers","salt","fixture"):
+        assert draft["config"][field] == before["config"][field]
+    assert draft["game"] == before["game"]
+    assert saved(page,BANK) is None
+    route(page, "season")
+    sn(page, "format-full")
+    sn(page, "review-pass")
+    sn(page, "enroll")
+    route(page, "board")
+    assert saved(page)["game"]["limit"] == 10
+    assert saved(page)["game"]["picks"] == before["game"]["picks"]
+    action(page, "quick")
+    action(page, "tiers")
+    expect(page.locator('[data-action="setTier"][data-id="0"]')).to_be_disabled()
+    page.locator('[data-action="setTier"][data-id="1000"]').click()
+    action(page, "lock")
+    page.locator('#modal [data-action="tiers"]').click()
+    page.locator('[data-action="setTier"][data-id="5"]').click()
+    action(page, "lock")
+    action(page, "accept")
+    require_credit(page, 495000)
+    expect(page.locator('[data-action="tiers"]')).to_have_count(0)
+    page.reload()
+    expect(page.locator('[data-action="advance"]')).to_be_visible()
+    fit(page)
 
 
 def vip_flow(page, base):
@@ -213,6 +307,95 @@ def vip_flow(page, base):
     assert all(saved(page, k) is None for k in (BANK, CLUB, SEASON))
 
 
+
+def drill_and_duel(page, base):
+    page.add_init_script("""
+      window.copiedLinks=[];
+      Object.defineProperty(navigator,'clipboard',{
+        value:{writeText:async s=>window.copiedLinks.push(s)}
+      });
+    """)
+    page.goto(base+"#board")
+    action(page,"zoom")
+    expect(page.locator(".large-grid .tile")).to_have_count(100)
+    assert page.locator(".tile").first.bounding_box()["width"]>=44
+    page.locator(".tile").first.focus()
+    page.keyboard.press("End")
+    page.keyboard.press("Space")
+    expect(page.locator(".tile").last).to_be_focused()
+    assert saved(page)["game"]["picks"]==[99]
+    assert page.locator(".tiles").evaluate("""el=>{
+        const r=el.getBoundingClientRect(), last=el.lastElementChild.getBoundingClientRect();
+        return last.right<=r.right && last.bottom<=r.bottom+1
+    }""")
+    page.keyboard.press("Space")
+    action(page,"zoom")
+    expect(page.locator(".large-grid")).to_have_count(0)
+    page.locator('.tile[data-id="9"]').click()
+    original=saved(page)
+    action(page,"help")
+    page.locator('#modal [data-action="learn"]').click()
+    for step, (square, green) in enumerate(((43,90),(34,60),(52,30),(65,20))):
+        expect(page.locator(".lesson")).to_contain_text(f"{step+1} of 4")
+        expect(page.locator("[data-continue]")).to_be_disabled()
+        page.locator('[data-sample="31"]').click()
+        expect(page.locator(".lesson .miss")).to_have_count(1)
+        page.locator("[data-hint]").click()
+        expect(page.locator(".mini-grid .hot")).to_have_count(2)
+        page.locator(f'[data-sample="{square-1}"]').click()
+        expect(page.locator(".lesson [role=status]")).to_contain_text(f"#{square} earns {green}")
+        page.locator("[data-continue]").click()
+    expect(page.locator("#modal")).not_to_be_visible()
+    assert original["game"] == saved(page)["game"]
+    assert not saved(page,CLUB) and not saved(page,BANK)
+    route(page,"lounge")
+    page.locator(".cd-feature [data-action=duels]").click()
+    expect(page.locator(".cd-choice")).to_have_count(12)
+    page.locator('.cd-choice[data-id="2"]').click()
+    expect(page.locator(".cd-panel")).to_contain_text("Monaé")
+    assert saved(page)["duel"]["id"]=="monae"
+    assert "picks" not in saved(page)["duel"]
+    expect(page.locator(".tile .opponent-pin")).to_have_count(0)
+    action(page,"quick")
+    action(page,"lock")
+    expect(page.locator(".tile .opponent-pin")).to_have_count(3)
+    markers=lambda:page.locator(".tile:has(.opponent-pin)").evaluate_all("els=>els.map(b=>b.dataset.id)")
+    spots=markers()
+    fit(page)
+    page.reload()
+    expect(page.locator(".tile .opponent-pin")).to_have_count(3)
+    assert markers()==spots
+    for i in range(4):
+        page.locator(f'[data-action="predict"][data-id="{i%3}"]').click()
+        action(page,"advance")
+    expect(page.locator(".cd-result")).to_be_visible()
+    expect(page.locator(".cd-panel tbody tr")).to_have_count(4)
+    fit(page)
+    stats=saved(page,CLUB)
+    entry=stats["history"][0]
+    assert sum(stats["crewRecord"]["monae"].values())==1
+    assert stats["crewRecord"]["monae"][entry["crew"]["winner"]]==1
+    assert not saved(page, BANK)
+    action(page,"share")
+    expect(page.locator("#link")).to_be_visible()
+    assert page.evaluate("window.copiedLinks")==[]
+    action(page,"copy")
+    page.wait_for_function("window.copiedLinks.length===1")
+    assert "monae" not in page.evaluate("window.copiedLinks[0]")
+    page.reload()
+    expect(page.locator(".cd-result")).to_be_visible()
+    assert saved(page,CLUB)["crewRecord"]==stats["crewRecord"]
+    route(page,"profile")
+    expect(page.locator(".club-match")).to_contain_text("Monaé")
+    expect(page.locator(".crew-stamps button")).to_have_count(12)
+    fit(page)
+    route(page,"active")
+    expect(page.locator(".gd-game")).to_have_count(2)
+    page.locator(".gd-game").filter(has_text="Quick play").locator("[data-resume]").click()
+    assert saved(page)["game"]==original["game"]
+    expect(page.locator(".cd-panel")).to_have_count(0)
+
+
 def main():
     override = os.environ.get("GAME_BASE")
     with (nullcontext(override) if override else server()) as site, sync_playwright() as pw:
@@ -235,6 +418,27 @@ def main():
                 print(f"PASS {width} VIP pass, standings, 10 picks, refill, summary and local erase")
             assert not errors, errors
             context.close()
+        page=browser.new_page(viewport={"width":320,"height":568},reduced_motion="reduce")
+        page.set_default_timeout(10000)
+        page.on("pageerror",lambda err:errors.append(str(err)))
+        keyboard_entry(page,base)
+        assert not errors,errors
+        print("PASS 320 × 568 keyboard, failed write, locked picks restored and receipt paid once")
+        page.close()
+        for width in (320,1280):
+            page=browser.new_page(viewport={"width":width,"height":786},reduced_motion="reduce")
+            page.set_default_timeout(6000)
+            page.on("pageerror",lambda err:errors.append(str(err)))
+            tier_flow(page,base)
+            print(f"PASS {width} changing tiers preserves picks, draw and artwork, VIP upgrades a draft")
+            page.close()
+            page=browser.new_page(viewport={"width":width,"height":786},reduced_motion="reduce")
+            page.set_default_timeout(7500)
+            page.on("pageerror",lambda err:errors.append(str(err)))
+            drill_and_duel(page,base)
+            assert not errors,errors
+            print(f"PASS {width} practice drill, rival selection, reload, history and share consent")
+            page.close()
         browser.close()
 
 

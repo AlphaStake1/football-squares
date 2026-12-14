@@ -90,13 +90,14 @@ async function inspectBoards(book, api, issues) {
     const config = session.config || {}
     const fixture = typeof config.fixture === 'string' && config.fixture && api.getFixture(config.fixture)
     const tier = config.tier ?? 0
+    const replay = config.replay === true && !tier && !session.party
     const state = game.phase === 'final' ? 'Final' : game.phase === 'playing' ? 'Playing' : 'Picking'
     const row = {
       index, phase: state, picks: game.picks.length, tier: [0, ...api.tiers].includes(tier) ? tier : null,
-      mode: session.party ? 'Pass & play' : session.rival ? 'Challenge' : fixture ? 'Scheduled' : 'Quick',
+      mode: replay ? 'Replay' : session.party ? 'Pass & play' : session.rival ? 'Challenge' : session.duel ? 'Crew duel' : fixture ? 'Scheduled' : 'Quick',
       periods: game.quarters.length, sealed: 'No receipt', issue: ''
     }
-    const unique = game.seed + ':' + game.match
+    const unique = (replay ? 'replay:' : '') + game.seed + ':' + game.match
     if (seen.has(unique)) row.issue = 'Repeated board'
     seen.add(unique)
     if (row.tier == null || (tier && (!fixture || session.party || session.rival))) row.issue = 'Tier mismatch'

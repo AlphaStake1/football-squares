@@ -9,7 +9,7 @@ import {
 import { markerHTML } from '../public/play/studio.mjs'
 import { createPractice, readPractice, setClock, selectDown } from '../public/play/studio-practice.mjs'
 import { imageDimensions, recipe, SUBJECTS, PALETTES, STYLES, artBrief, signatureName, contrast,
-  signatureInput, signatureVariation, signatureSVG, PENS, INKS, CLASSICS, printOptions } from '../public/play/studio-art.mjs'
+  signatureInput, signatureVariation, signatureSVG, PENS, DEVICE_FONTS, INKS, CLASSICS, printOptions } from '../public/play/studio-art.mjs'
 
 const data = new Map()
 let reject = false
@@ -277,6 +277,25 @@ test('signature onboarding, variations and downloads respect private text', () =
     assert(!svg.includes('<script>'))
     assert(svg.includes('&lt;script&gt;'))
   })
+})
+
+test('all 19 original signature families have explicit paths and SVG exports reject overrides outside the menu', () => {
+  const bundled = new Set(PENS.map(([, family]) => family))
+  assert.equal(bundled.size, 7)
+  assert.equal(DEVICE_FONTS.length, 12)
+  assert.deepEqual(new Set([...bundled, ...DEVICE_FONTS]), new Set([
+    'Patrick Hand', 'Caveat', 'Shadows Into Light', 'Reenie Beanie', 'CAC Champagne', 'The Girl Next Door',
+    'Arizona', 'Black Jack', 'La Luxes Script', 'Qwigley', 'Pinyon Script', 'Madelyn', 'Warm Script',
+    'Stephen Type', 'Alamanda', 'Violet Bee', 'Majesty', 'Snell Roundhand', 'Citadel Script'
+  ]))
+  const args = ['Ace', 4, '#202442', '#fffdf7', 'gradient', '#c84428']
+  for (const family of DEVICE_FONTS) {
+    const svg = signatureSVG(...args, family)
+    assert(svg.includes(`font-family="${family}, cursive"`))
+    assert(!svg.includes('local('))
+  }
+  assert.equal(signatureSVG(...args, 'Unknown'), signatureSVG(...args))
+  assert.equal(signatureSVG(...args, '"><script>'), signatureSVG(...args))
 })
 
 test('the eight legacy print recipes resolve to supported settings', () => {

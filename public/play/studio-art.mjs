@@ -3,6 +3,13 @@
 import { hash, cleanText, escapeHTML as h } from './studio-store.mjs'
 
 export const SIZE = 512
+// These names complete the original 19-family list alongside the seven
+// bundled handwriting families. They are labels only, never CSS sources.
+export const DEVICE_FONTS = Object.freeze([
+  'CAC Champagne', 'Arizona', 'Black Jack', 'La Luxes Script', 'Madelyn', 'Warm Script',
+  'Stephen Type', 'Alamanda', 'Violet Bee', 'Majesty', 'Snell Roundhand', 'Citadel Script'
+])
+export const signatureFamily = (pen, selected) => DEVICE_FONTS.includes(selected) ? selected : PENS[pen][1]
 export const PENS = [
   ['Casual', 'Patrick Hand', 0, 0, 0],
   ['Elegant', 'Pinyon Script', 5, 1, 0],
@@ -165,9 +172,10 @@ export function signatureVariation(label, pen) {
     width: tipWidths[pen] + ((value >>> 16) % 5 - 2) / 10
   }
 }
-export function writeSignature(ctx, label, pen, ink, paper, finish = 'plain', accent = ink) {
+export function writeSignature(ctx, label, pen, ink, paper, finish = 'plain', accent = ink, deviceFont) {
   fillSheet(ctx, paper)
-  const [, family,, curve, angle] = PENS[pen]
+  const family = signatureFamily(pen, deviceFont)
+  const [,,, curve, angle] = PENS[pen]
   const variation = signatureVariation(label, pen)
   ctx.save()
   ctx.translate(256, 256)
@@ -209,8 +217,9 @@ export function writeSignature(ctx, label, pen, ink, paper, finish = 'plain', ac
 
 // Editable text for users with the corresponding font installed. A PNG is
 // the portable option when exact lettering is needed on another device.
-export function signatureSVG(label, pen, ink, paper, finish = 'plain', accent = ink) {
-  const [, family,, curve, angle] = PENS[pen]
+export function signatureSVG(label, pen, ink, paper, finish = 'plain', accent = ink, deviceFont) {
+  const family = signatureFamily(pen, deviceFont)
+  const [,,, curve, angle] = PENS[pen]
   const v = signatureVariation(label, pen)
   const line = curve ? 'M90 366C213 404 457 319 422 369' : 'M90 366L422 354'
   const color = finish === 'gradient' ? 'url(#ink)' : ink

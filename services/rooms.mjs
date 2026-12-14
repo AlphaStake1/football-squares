@@ -129,6 +129,16 @@ function unlink(r, seat) {
 }
 function edit(r, x, seat) {
   const p = r.players[seat];
+  // A guest can have this seat open in more than one tab. A room-level
+  // revision would also reject unrelated players' independent edits. Check
+  // the original seat selection on every ETag retry instead. Older clients
+  // that did not supply a selection snapshot retain their existing behavior.
+  if (!r.locked && (x.action === 'pick' || x.action === 'unready') &&
+      Object.hasOwn(x, 'expectedPicks') &&
+      (!Array.isArray(x.expectedPicks) || x.expectedPicks.length !== p.picks.length ||
+       p.picks.some((value,i) => x.expectedPicks[i] !== value))) {
+    msg('Your picks changed in another tab. Review your squares and try again.', 409);
+  }
   if (x.action === 'leave') {
     if (!seat) msg('Hosts can close the room for everyone.');
     unlink(r, seat);
@@ -223,15 +233,23 @@ export async function operate(store, x, now = Date.now()) {
 }
 
 export async function prune(store, now = Date.now()) {
-  // Best-effort cleanup of old ciphertext during new room creation. Independently
-  // reject all expired reads/writes, including during long periods of inactivity.
-  const {blobs} = await store.list({ prefix });
-  const stale = blobs.map(b => b.key).filter(k => k.startsWith(prefix) &&
-    isRoomId(k.slice(prefix.length)) && expired(k.slice(prefix.length), now)).slice(0, 32);
+  // Omitting paginate makes the Blobs SDK collect every page before
+  // returning. Keep one sweep small. Expiry is also checked on every access.
+  const pages = await store.list({ prefix, paginate:true });
+  const stale = [];
+  let scanned = 0;
+  for await (const {blobs} of pages) {
+    for (const {key} of blobs) {
+      const id = key.slice(prefix.length);
+      if (key.startsWith(prefix) && isRoomId(id) && expired(id, now)) stale.push(key);
+      if (stale.length === 32) break;
+    }
+    if (stale.length === 32 || ++scanned === 2) break;
+  }
   await Promise.all(stale.map(k => store.delete(k)));
 }
 
-export async function handle(request, store, origin = new URL(request.url).origin) {
+export async function handle(request, store, origin = new URL(request.url).origin, context) {
   const reply = (json, status = 200) => Response.json(json, { status, headers: {
     'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin',
@@ -257,7 +275,12 @@ export async function handle(request, store, origin = new URL(request.url).origi
     try { data = JSON.parse(Buffer.concat(blocks).toString('utf8')); }
     catch { msg('Invalid request.'); }
     const result = await operate(store, data);
-    if (data.action === 'create') await prune(store).catch(() => {});
+    if (data.action === 'create') {
+      // The response carries the host's only copy of this new room's key.
+      // A slow or failed cleanup must never delay or invalidate that response.
+      const cleanup = prune(store).catch(() => {});
+      try { context?.waitUntil?.(cleanup); } catch { /* Optional background hook. */ }
+    }
     return reply(result);
   } catch (err) {
     if (err instanceof RoomError) return reply({error: err.message}, err.status);

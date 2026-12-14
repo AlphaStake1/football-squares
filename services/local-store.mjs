@@ -2,8 +2,21 @@
 export class MemoryStore {
   #items = new Map();
   #counter = 0;
-  async list({prefix = ''} = {}) {
-    return {blobs: [...this.#items.keys()].filter(k => k.startsWith(prefix)).map(key => ({key}))};
+  list({prefix = '', paginate = false} = {}) {
+    if (paginate) return this.#pages(prefix);
+    return Promise.resolve({blobs: [...this.#items.keys()].filter(k => k.startsWith(prefix)).map(key => ({key}))});
+  }
+  async *#pages(prefix) {
+    let blobs = [];
+    for (const [key,{etag}] of this.#items) {
+      if (!key.startsWith(prefix)) continue;
+      blobs.push({key,etag});
+      if (blobs.length === 256) {
+        yield {blobs,directories:[]};
+        blobs = [];
+      }
+    }
+    if (blobs.length) yield {blobs,directories:[]};
   }
   async getWithMetadata(key) { return structuredClone(this.#items.get(key) || null); }
   async setJSON(key, data, {onlyIfMatch, onlyIfNew} = {}) {

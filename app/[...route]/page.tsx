@@ -19,7 +19,7 @@ const groups: Record<string,string[]> = {
   'studio/prompt': ['create-nft/ai-generated-artwork'],
   'studio/drawing': ['create-nft/custom-hand-drawn-symbol'],
   'studio/signature': ['create-nft/custom-signature'],
-  'studio/gallery': ['create-nft/house-generated-artwork'],
+  'studio/house': ['create-nft/house-generated-artwork'],
   'studio/animated': ['create-nft/premium-animated'],
   'rules': ['rules'],
   'privacy': ['privacy'],

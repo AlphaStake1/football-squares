@@ -32,7 +32,7 @@ export function mountCommunity(root, {
   const prefs = preferences()
   const ctx = {
     prefs, teams, grid, enabled, vip:getRewards().vip,
-    panel:view === 'room' ? 'rooms' : 'create',
+    panel:enabled && view === 'room' ? 'rooms' : 'create',
     answers:[], checked:false, loading:false, issue:'', cursor:0,
     notice:announcements[0], promo:'Game night', quarter:-1, regulation:false, example:'welcome',
     form:{
@@ -52,7 +52,7 @@ export function mountCommunity(root, {
   const status = root.querySelector('.cm-status')
   const dialog = root.querySelector('.cm-modal')
   let seat, draft, poll, sending = false, reading = false, epoch = 0
-  let pending, finishedRoom, timer, retryAfter = 0
+  let pending, finishedRoom, timer, retryAfter = 0, posting = false
   let target = invite
 
   function report(text = '') {
@@ -66,10 +66,13 @@ export function mountCommunity(root, {
     const focus = active?.dataset || {}
     const drawer = active?.closest('[data-cm-drawer]')?.dataset.cmDrawer
     const open = [...body.querySelectorAll('[data-cm-drawer][open]')].map(d => d.dataset.cmDrawer)
+    const grid = body.querySelector('.large-grid .tiles')
+    const x = grid?.scrollLeft || 0, y = grid?.scrollTop || 0
     body.innerHTML = content(ctx)
+    if (grid) body.querySelector('.large-grid .tiles')?.scrollTo(x,y)
     for (const el of body.querySelectorAll('[data-cm-drawer]')) el.open = open.includes(el.dataset.cmDrawer)
     if (!restore) return
-    const key = ['roomSquare','cm','cmField','cmHeading'].find(k => focus[k] !== undefined)
+    const key = ['roomSquare','cm','cmField','cmHeading','action'].find(k => focus[k] !== undefined)
     const scope = drawer && body.querySelector('[data-cm-drawer="'+drawer+'"]')
     const same = active.tagName==='SUMMARY' ? scope?.querySelector('summary') :
       key && [...(scope || body).querySelectorAll('button,input,select,[data-cm-heading]')].find(
@@ -80,7 +83,9 @@ export function mountCommunity(root, {
     // users a sensible next step without stealing focus outside this module.
     const next = {ready:'unready',unready:'ready',quick:'ready',clear:'quick',lock:'advance'}[focus.cm]
     const target = next && body.querySelector('[data-cm="'+next+'"]:enabled')
-    const fallback = body.querySelector('.cm-recap [data-cm-heading]') || body.querySelector('[data-cm-heading]')
+    const result = body.querySelector('.cm-recap [data-cm-heading]')
+    const fallback = result && body.clientWidth<=855 ? body.querySelector('.cm-score') :
+      result || body.querySelector('[data-cm-heading]')
     const destination = target || fallback
     destination?.focus()
   }
@@ -108,6 +113,32 @@ export function mountCommunity(root, {
       !prev.players.every(p=>p.ready)) toast('Everyone is ready')
   }
 
+  async function postResult(room) {
+    if (posting || !ctx.verified || room.turn!==4 || finishedRoom===seat.id) return
+    const result = {...room,id:seat.id}
+    const current = () => !signal.aborted && ctx.room===room && seat?.id===result.id &&
+      access(result.id)?.secret===seat.secret
+    posting = true
+    try {
+      await onFinish(result,current)
+      if (!current()) return
+      finishedRoom = result.id
+      ctx.paymentFailed = false
+      report()
+      countFinish(result)
+      onChange()
+    } catch (err) {
+      if (signal.aborted || ctx.room!==room) return
+      if (err?.code==='WALLET_ERASED') {
+        return errorPage('This seat or its local game data was removed. Wallet changes stopped.')
+      }
+      ctx.paymentFailed = err?.code==='WALLET_CHANGED' ? 'changed' : 'storage'
+      report('Group bonus pending. See Final statement for recovery steps.')
+    } finally {
+      posting = false
+    }
+  }
+
   async function applyRoom(room, silent = false) {
     if (!room || !Array.isArray(room.players) || !room.players[room.me]) throw new Error('Invalid room state.')
     if (ctx.room && room.rev <= ctx.room.rev && !ctx.paymentFailed && ctx.verified !== false) return
@@ -129,21 +160,7 @@ export function mountCommunity(root, {
         await verifyDraw(room).catch(()=>false)
       if (signal.aborted || ctx.room !== room) return
       ctx.verified = valid
-      if (valid) {
-        const result = { ...room, id:seat.id }
-        countFinish(result)
-        try {
-          await onFinish(result)
-          if (signal.aborted || ctx.room !== room) return
-          finishedRoom = result.id
-          ctx.paymentFailed = false
-          onChange()
-        } catch {
-          if (signal.aborted || ctx.room !== room) return
-          ctx.paymentFailed = true
-          report('Final verified but the local bonus could not be recorded. Refresh to retry.')
-        }
-      }
+      if (valid) await postResult(room)
     }
     draw()
   }
@@ -156,7 +173,7 @@ export function mountCommunity(root, {
   }
   async function refresh(silent = false) {
     if (!seat || !ctx.room || signal.aborted) return
-    if (reading || sending || (silent && (dialog.open || Date.now()<retryAfter))) return schedule()
+    if (reading || sending || posting || (silent && (dialog.open || Date.now()<retryAfter))) return schedule()
     const token = epoch
     reading = true
     try {
@@ -261,6 +278,9 @@ export function mountCommunity(root, {
         }),
       }
     } else identity = credentials(seat)
+    if (action==='pick' || action==='unready') {
+      more = {...more,expectedPicks:ctx.room.players[ctx.room.me].picks}
+    }
     sending = true
     epoch++
     body.setAttribute('aria-busy','true')
@@ -278,9 +298,11 @@ export function mountCommunity(root, {
         const latest = await requestRoom({action:'read',...identity},signal)
         if (signal.aborted) return
         await applyRoom(latest)
-        if (latest.locked || latest.players[latest.me].ready ||
-          latest.players[latest.me].picks.length >= seatCap(latest)) return
-        result = await requestRoom({action:'pick',...identity,picks:randomPicks(latest)},signal)
+        const mine = latest.players[latest.me]
+        if (mine.picks.length!==more.expectedPicks.length ||
+            mine.picks.some((value,i)=>value!==more.expectedPicks[i])) return toast(err.message)
+        if (latest.locked || mine.ready || mine.picks.length >= seatCap(latest)) return
+        result = await requestRoom({action:'pick',...identity,expectedPicks:mine.picks,picks:randomPicks(latest)},signal)
       }
       if (signal.aborted) return
       if (result.closed || result.left) {
@@ -468,7 +490,7 @@ export function mountCommunity(root, {
   function confirm(action, index) {
     const member = action==='remove' ? ctx.room.players[index] : null
     pending = {action, payload:member ? {member:member.id} : {}}
-    modal(confirmDialog(action,member?.name))
+    modal(confirmDialog(action,member?.name,ctx.paymentFailed))
   }
 
   root.addEventListener('click', event => {
@@ -482,7 +504,7 @@ export function mountCommunity(root, {
     const value = parts.join('-')
     const r = ctx.room
     if (action==='dismiss') return dismiss()
-    if (sending) return toast('Saving your change…')
+    if (sending || posting) return toast('Saving your change…')
     if (key==='info') return modal(infoDialog(value))
     if (key==='go') return go(value)
     if (key==='open') return go('room',value)
@@ -519,7 +541,19 @@ export function mountCommunity(root, {
     if (action==='create' || action==='join') return act(action)
     if (action==='retry') return enter(target)
     if (!r) return
+    if (key==='jump') {
+      const target = [...body.querySelectorAll('[data-cm-heading]')].find(el=>el.dataset.cmHeading===value)
+      target?.focus({preventScroll:true})
+      const start = value==='score' && body.clientWidth>855 ? body.querySelector('.cm-room') : target
+      start?.scrollIntoView({block:'start'})
+      return
+    }
     if (action==='refresh') return refresh()
+    if (action==='retry-bonus' && ctx.paymentFailed && ctx.verified) {
+      if (reading) return toast('Checking room updates. Try again in a moment.')
+      // The draw was verified. Retry only the local journal write.
+      return postResult(r).then(draw)
+    }
     if (action==='use-notice' && r.me===0) {
       const suggestion = hostTip(prefs.tone,roomStage(r))?.notice
       if (!suggestion) return

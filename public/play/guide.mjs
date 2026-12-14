@@ -10,6 +10,7 @@ import { notice } from './notices.mjs';
 import { walletPicker } from './wallet.mjs';
 import { catalog } from './catalog.mjs';
 import { coachRoster } from './coach.mjs';
+import { duelCard, duelResult } from './crew-duel.mjs';
 
 const title=s=>matchupName(scheduled(s)||teams[s.game.match]);
 const link=(key,name,style='secondary')=>`<button class="${style}" data-go="${key}">${name}</button>`;
@@ -19,13 +20,6 @@ const facts=values=>`<dl class="gd-facts">${values.map(([k,v])=>`<div><dt>${k}</
 const stats=values=>`<div class="gd-stats">${values.map(([k,v])=>`<div><strong>${v}</strong><span>${k}</span></div>`).join('')}</div>`;
 const hero=(tag,heading,copy,img,buttons)=>`<div class="gd-hero">
   <div><span class="eyebrow">${tag}</span><h1>${heading}</h1><p>${copy}</p>${buttons}</div><img src="media/${img}.webp" alt=""></div>`;
-
-export function example(){
-  return `<p>Seattle has 1<b>7</b> points. Phoenix has 1<b>3</b>. Look across the top for 7 and down the left side for 3.</p>
-    <div class="mini-grid" role="img" aria-label="Example with home digit 7 across and away digit 3 down. Number 43 wins.">${['','2','7','5','6','32','33','34','3','42','43','44','8','52','53','54'].map((c,i)=>`<span class="${i===10?'win':i===2||i===8?'hot':i<4||i%4===0?'edge':''}">${c}</span>`).join('')}</div>
-    <p>In this sample draw, the lines cross at <b>square 43</b>. On your board the digits are shuffled, so 7 and 3 can land anywhere.</p>
-    ${actions('<button class="secondary" data-action="explain">Ask Coach 101</button>','<button class="primary" data-action="close">Got it</button>')}`;
-}
 
 export function receiptHTML(s,receipt=null) {
   const {tier,fill,vip}=s.config;
@@ -38,17 +32,19 @@ export function receiptHTML(s,receipt=null) {
     ${facts([['House after bonuses',fmt(receipt.house)+' cr'],['Crowd prizes',fmt(receipt.crowd)+' cr'],['Your total',fmt(receipt.totals[0])+' cr'],['After entry',fmt(receipt.totals[0]-s.game.picks.length*tier*100)+' cr']])}`:''}`;
 }
 
-export function extras({view,club,boards,rooms,rewards,team,balance}){
+export function extras({view,club,boards,rooms,roomsEnabled,rewards,team,balance}){
   const ongoing=boards.filter(s=>s.game.phase!=='final');
   const slots=rooms.map(r=>`<button class="gd-room" data-go="room" data-arg="${esc(r.id)}">${icon('lounge')} ${esc(r.title)} · ${r.isHost?'Hosting':'Guest'} ${icon('arrow')}</button>`).join('');
   if(view==='lounge')return `<div class="club-span gd-social">
-    <section class="gd-social-invite"><span class="eyebrow">Invite only · Up to 20 players</span>
+    <section class="gd-social-invite">${roomsEnabled?`<span class="eyebrow">Invite only · Up to 20 players</span>
       <h2>Bring the whole crew.</h2><p>Share one board, cheer each other on and earn up to 30 extra practice credits apiece. Invite links last 24 hours.</p>
-      ${actions(link('host','Host a board','primary'),link('room','Join a room'))}
+      ${actions(link('host','Host a board','primary'),link('room','Join a room'))}`:
+      `<span class="eyebrow">Host practice</span><h2>Plan a game night.</h2><p>Try the board calculator or learn to host. Invite rooms require the Netlify game or the local server.</p>
+      ${actions(link('host','Practice hosting','primary'))}`}
       <img src="media/phil.webp" alt="OC Phil"></section>
     <section class="surface panel"><h2>Game night</h2><p>2–4 players on this device. Take turns picking and play all four quarters together.</p>
       ${actions('<button class="secondary" data-action="party">Pass the device</button>')}
-      ${slots}</section></div>`;
+      ${slots}</section></div>${duelCard()}`;
   const rate=club.boards?Math.round(100*club.hits/(club.periods||club.boards*4)):0;
   return `<section class="club-card club-span">
     <div class="club-row"><h2>Your season</h2>${link('active',ongoing.length+' active boards '+icon('arrow',14),'textbutton')}</div>
@@ -62,8 +58,9 @@ function activeList(boards,filter='all') {
   return boards.map((s,i)=>{
     if(!match(s))return '';
     const f=scheduled(s), q=s.game.quarters.at(-1);
-    return `<div class="gd-game"><div><span class="eyebrow">${f?'Week '+f.week:s.party?'Game night':'Quick play'} · ${s.config.tier?s.config.tier+' cr each':'Free'}</span>
-      <h3>${title(s)}</h3><p>${s.game.phase==='final'?'Final':q?'Q'+s.game.quarters.length:s.game.phase==='playing'?'Kickoff':'Picking'}${q?' · '+q.home+'–'+q.away:''} · ${s.game.picks.length} picks</p></div>
+    const duel=s.duel?duelResult(s.duel,s.game,s.calls):null;
+    return `<div class="gd-game"><div><span class="eyebrow">${f?'Week '+f.week:s.party?'Game night':duel?'Solo vs '+esc(duel.name):'Quick play'} · ${s.config.tier?s.config.tier+' cr each':s.config.replay?'Free replay':'Free'}</span>
+      <h3>${title(s)}</h3><p>${s.game.phase==='final'?'Final':q?'Q'+s.game.quarters.length:s.game.phase==='playing'?'Kickoff':'Picking'}${q?' · '+q.home+'–'+q.away:''} · ${s.game.picks.length} picks${duel?.winner?' · '+({you:'You won',opponent:'Rival won',tie:'Tied'}[duel.winner]):''}</p></div>
       <button class="secondary" data-resume="${i}">${s.game.phase==='final'?'Review':'Resume'} ${icon('next')}</button></div>`;
   }).join('')||'<p>No boards in this view yet. Pick a matchup or head to the lounge.</p>';
 }
@@ -110,27 +107,28 @@ function wallet(){
 function rulebook(){
   return `${hero('Official playtest guide','Learn the board','Pick a square. Reveal the digits. Follow four simulated quarters to the final whistle.','art-30',actions('<button class="primary" data-action="learn">Try a score</button>','<button class="secondary" data-ask="coach101">Ask Coach 101</button>'))}
     <div class="gd-split">
-    ${box('1 · Choose your game',`<p>Quick play and same-device Game night use up to three picks. Weekly free games allow five. Standard credit players can take five. VIP players can take ten on weekly credit boards. A room host may set a lower limit.</p><p>Pick an open number to add it. Tap your selection again to remove it. Quick pick fills the remaining spots. Use a keyboard with the arrow keys, Home, End and Space.</p>${actions(link('board','Quick play'),link('schedule','Weekly games'))}`)}
-    ${box('2 · Add your marker',`<p>Open the studio to use a signature, a color, a drawing, a built-in illustration, a design from a prompt or an animated edition. In the pick panel, choose a square and change just its marker.</p><p>Artwork never changes your chances. Before you lock a practice entry, review the total and the simulated crowd.</p>${actions(link('studio','Open studio'),link('collectibles','NFT guide'))}`)}
+    ${box('1 · Choose your game',`<p>Quick play and same-device Game night use up to three picks. Weekly free games allow five. Standard credit players can take five. VIP players can take ten on weekly credit boards. A room host may set a lower limit.</p><p>Pick an open number to add it. Tap your selection again to remove it. Quick pick fills the remaining spots. Choose Zoom for larger squares, then Fit to see all 100. Use a keyboard with the arrow keys, Home, End and Space.</p>${actions(link('board','Quick play'),link('schedule','Weekly games'))}`)}
+    ${box('2 · Add your marker',`<p>Open the studio to use a signature, a color, a drawing, a built-in illustration, a design from a prompt or an animated edition. In the pick panel, choose a square and change just its marker.</p><p>Artwork never changes your chances. Use Change tier to adjust an unlocked weekly entry. Before locking, review the total and the simulated crowd.</p>${actions(link('studio','Open studio'),link('collectibles','NFT guide'))}`)}
     ${box('3 · Follow the game',`<p>At lock, the top and left edges each get the digits 0–9 in a shuffled order. Read the last digit of the cumulative home score across the top and the away score down the left. Their intersection is the direct winner.</p><p>Each fresh board earns 25 XP, each direct hit 40 XP including regulation and overtime and each correct solo quarter call 10 XP. Calls compare points scored in that quarter, including any overtime in Q4. Replays do not earn board XP.</p>${actions(link('verify','Verify a draw'))}`)}
     ${box('4 · Find all four patterns',`<p>Direct wins 45% of the Green points for a period. Reverse the digits for 30%. Add 5 to each digit and wrap from 9 to 0 for 15%. Reverse that pair for 10%. A single square can earn several patterns.</p><p>Q1–Q4 are worth 200, 250, 200 and 250 points. Overtime adds 200. Playoff multipliers are 1.5×, 2×, 3.5× and 5×. Tap a game log row to explore its patterns. Only direct wins earn practice prizes.</p>${actions(link('rewards','Rewards'),link('season','Standings'))}`)}
     ${box('House boards',`<p>The simulated crowd brings the board to at least 95 occupied squares, or 97 at the VIP tiers of 100 credits and up. The house tops up to a full 100-square pool. Its allocation is 5% below 100 and 8% at VIP tiers. A VIP pass adds 5% to your direct hits from that allocation.</p><p>Prizes split 15%, 25%, 15% and 45%. A tie after regulation splits the last 45% equally between Q4 and overtime. Unclaimed hits go to the house.</p>${actions(link('wallet','Practice wallet'))}`)}
     ${box('Community boards',`<p>Invite-only rooms require 97 squares. The host chooses a simulated crowd or real participants only. Below 50 credits the host gets 3% and house 2%. At 50 and above the host gets 5%. Mixed rooms reserve 3% for the house, which funds 3% extra on VIP hits. VIP-only rooms set aside 2% for the house and 3% for bonuses.</p><p>Unclaimed shares split 10% house, 5% host and 85% equally across occupied winning periods. If none qualify or shares are under one credit, that balance remains unawarded on this statement.</p>${actions(link('host','Host a board'))}`)}
     </div>
-    ${box('Team bonuses',`<p>Finish a group game to earn 5 extra practice credits per teammate, up to 20. Private rooms add 10 more per player if everyone reacts before the final. Simulated crowd seats never count. On a shared device, the first seat receives local progress.</p><p>All games are free simulations for adult playtesters. Credits have no monetary value. No league, team, player or fantasy platform endorses this game.</p>${actions(link('lounge','Go to lounge'),link('terms','Read terms'))}`)}`;
+    ${box('Beat the crew',`<p>Challenge one of the twelve guides in a free solo game. Each rival commits to three picks and four quarter calls before the draw. Both sides can hold the same square. Rust diamonds reveal rival picks after lock. Direct hits decide the game. If you make at least one call, correct calls break a tie. The result earns regular board XP with no entry or prize pool.</p><button class="secondary" data-action="duels">Pick an opponent</button>`)}
+    ${box('Team bonuses',`<p>Finish a group game to earn 5 extra practice credits per teammate, up to 20. Private rooms add 10 more per player if everyone reacts before the final. Verified rooms also count once toward XP, prize picks and Starter points for the current round. Room draws use regular Green points. Simulated crowd seats never count. On a shared device, the first seat receives local progress.</p><p>All games are free simulations for adult playtesters. Credits have no monetary value. No league, team, player or fantasy platform endorses this game.</p>${actions(link('lounge','Go to lounge'),link('terms','Read terms'))}`)}`;
 }
 function collectibles(){
   return `${hero('The locker room','What is an NFT?','A non-fungible token is a distinguishable record on a blockchain. Your game markers here are local collectibles.','art-28',actions(link('studio','Create artwork','primary'),link('locker','My locker')))}
     ${box('Collect and customize',`<div class="gd-stack">${catalog.filter(x=>!x.private).filter((_,i)=>i%9===0).slice(0,7).map(c=>`<img src="${c.src}" alt="${esc(c.name)}">`).join('')}</div><p>Choose a starter design, make a hand-drawn symbol or unlock new artwork through play. Your locker advances through five levels. Favorite, equip and reuse your markers. The locker share option only includes public gallery items.</p>`)}
     ${box('Original ownership and safety',`<p>These designs live in this browser. No token is minted, no wallet is required, and a collectible does not transfer copyright or guarantee resale value. Save a copy of art you make before erasing your data.</p><p>Use only images and video you have the rights to use. For a signature, use a nickname. Keep legal signatures, recovery phrases and private keys out of the studio.</p>${actions('<button class="secondary" data-ask="dali">Ask Dali Palette</button>',link('privacy','Privacy notice'))}`)}`;
 }
-function clubhouse(){
+function clubhouse(roomsEnabled){
   return `${hero('Football Squares · 2026','It’s game day.','Choose a city, open a season pass or bring your own crew to the lounge. Every board is a free simulation.','art-22',actions(link('board','Jump in','primary'),link('rules','How to play')))}
     <div class="gd-split">
       ${box('Season ticket',`<p>Make the home game your first stop, then line up two more matchups from that week. Choose a free season pass for conference standings and VIP perks.</p>${actions(link('schedule','Pick games'),link('season','Get a pass'))}`)}
       ${box('From the sidelines',`<p>Try the daily arcade drill, browse fantasy guides or download the latest game-day bulletin from the help desk.</p>${actions(link('arcade','Arcade'),link('fantasy','Fantasy'),link('support','Bulletin'))}`)}
       ${box('Design lab',`<p>Turn your artwork into a game piece. Style your locker and share a collection of public designs.</p>${actions(link('studio','Create'),link('collectibles','NFTs'))}`)}
-      ${box('Group play',`<p>Run your own private board or put one device in the middle of the table. Earn extra practice credits together.</p>${actions(link('host','Host a room'),link('lounge','See lounge'))}`)}
+      ${box('Group play',`<p>${roomsEnabled?'Run your own private board or play':'Play'} together on one device. Earn extra practice credits together.</p>${actions(link('host',roomsEnabled?'Host a room':'Practice hosting'),link('lounge','See lounge'))}`)}
     </div>
     ${box('Meet the crew',`<p>Local, scripted guides can read your board, explain a rule and hand you to a specialist. They cannot transfer credits or operate your wallet.</p>
       <div class="gd-crew">${coachRoster.map(c=>`<button data-ask="${c.id}">${c.avatar?`<img src="${c.avatar}" alt="">`:`<span>${esc(c.initials)}</span>`}<b>${esc(c.name)}</b><small>${esc(c.role)}</small></button>`).join('')}</div>`)}`;
@@ -146,12 +144,12 @@ function exportDraw(s){
     salt:s.config.salt,digest:s.config.digest};
 }
 
-export function mountGuide(root,{view,book,boards,rooms,show,club,toast,resume,header,go,ask}){
+export function mountGuide(root,{view,book,boards,rooms,roomsEnabled,show,club,toast,resume,header,go,ask}){
   const controller=new AbortController();
   const {signal}=controller;
   let stopWallet;
   const views={
-    wallet, guides:clubhouse,rules:rulebook,collectibles,privacy:()=>notice(view),terms:()=>notice(view),
+    wallet, guides:()=>clubhouse(roomsEnabled),rules:rulebook,collectibles,privacy:()=>notice(view),terms:()=>notice(view),
     active:()=>dashboard(boards,rooms),verify:()=>proof(book.current),
   };
   function draw(){

@@ -1,19 +1,22 @@
 import { createParty, partyToggle, partyNext, partyClear, partyQuick } from './party.mjs';
 import { toggle, quickPick, lock, advance, pickLimit } from './engine.mjs';
 import { icon, crest } from './art.mjs';
-import { loadClub, recordGame, recordArcade, mountClub, shareGame, readChallenge } from './club.mjs';
+import { loadClub, recordRoomFinish, recordGame, recordArcade, mountClub, shareGame, readChallenge } from './club.mjs';
 import { mountArcade } from './arcade.mjs';
 import { mountStudio, hasSignature, getEquipped, listMarkers, markerHTML, recordMarkerUse } from './studio.mjs';
 import { mountSeason, getFavorite, getFixture, getRewards, recordSeason, recordActivity } from './season.mjs';
+import { readSeason, temporarySeason } from './season-rewards.mjs';
 import { mountSupport } from './support.mjs';
 import { mountCoach } from './coach.mjs';
-import { boardHTML, grid, teams, seatColors, label, matchupName, esc } from './board.mjs';
-import { loadBoards, selectBoard, saveBoards, syncBoards, storageKey, createSession, keyOf, scheduled, progress, randomSeed, boardKey } from './sessions.mjs';
+import { boardHTML, grid, zoomBoard, teams, seatColors, label, matchupName, esc } from './board.mjs';
+import { recoverEntries, loadBoards, selectBoard, saveBoards, syncBoards, storageKey, createSession, switchTier, keyOf, scheduled, progress, randomSeed, boardKey } from './sessions.mjs';
 import { periodResults, patterns } from './scoring.mjs';
-import { terms, estimate, settle, fmt, groupBonus } from './pool.mjs';
+import { terms, estimate, settle, fmt, tiers, groupBonus } from './pool.mjs';
 import { readBank, enter, pay, alreadyPlayed, awardBonus } from './bank.mjs';
 import { commitment } from './proof.mjs';
-import { mountGuide, receiptHTML, extras, example } from './guide.mjs';
+import { mountGuide, receiptHTML, extras } from './guide.mjs';
+import { openLesson } from './lesson.mjs';
+import { buildDuel, duelChoices, duelResult } from './crew-duel.mjs';
 import { mountCommunity, parseInvite, roomSummary } from './community.mjs';
 
 const $=sel=>document.querySelector(sel);
@@ -31,21 +34,36 @@ const info=s=>matchupName(scheduled(s)||teams[s.game.match]);
 let view='board', cursor=0, activeQuarter=-1, pattern='forward', regulation=false;
 let cleanup, pending, toastTimer, autoTimer, audio, busy=false, roomInvite, assignSquare=null;
 let coach, roomContext, lastMarker=getEquipped();
-const active=()=>visible().map(s=>({id:keyOf(s),picks:s.game.picks.length,phase:s.game.phase}));
+const active=()=>visible().filter(s=>!s.config.replay).map(s=>({id:keyOf(s),picks:s.game.picks.length,phase:s.game.phase}));
 const currentPicks=()=>book.current.party?.players[book.current.party.turn]?.picks||book.current.game.picks;
 const routes={
   board:['board','Game board'], schedule:['schedule','Schedule'], locker:['locker','Locker'],
   lounge:['lounge','Lounge'], arcade:['arcade','Arcade'], more:['more','More'],
   studio:['studio','Marker studio'], season:['season','Season pass'], rewards:['cup','Rewards'],
-  profile:['user','My profile'], host:['flag','Host a board'], room:['lounge','Invite rooms'],
+  profile:['user','My profile'], host:['flag',roomsEnabled?'Host a board':'Host practice'], room:['lounge','Invite rooms'],
   active:['board','My boards'], wallet:['wallet','Practice wallet'], verify:['verify','Verify draw'],
   rules:['help','How to play'], support:['info','Support'], privacy:['lock','Privacy notice'], terms:['info','Terms of play'],
   collectibles:['studio','NFT guide'],fantasy:['cup','Fantasy football'],guides:['info','Game day guide'],
 };
 function toast(text) {
   clearTimeout(toastTimer);
-  $('#notice').textContent=text;
-  toastTimer=setTimeout(()=>$('#notice').textContent='',3500);
+  const live=$('#notice'), legend=main.querySelector('.field .legend');
+  const rect=legend?.getBoundingClientRect();
+  const inView=rect && rect.top>4 && rect.bottom<innerHeight-(innerWidth<=760?80:12);
+  const inline=!!inView && text.length<=60;
+  main.querySelector('.field-note')?.remove();
+  live.classList.toggle('docked',inline);
+  live.textContent=text;
+  if(inline){
+    // Reuse the legend space. Feedback never covers a pick or a lock button.
+    const note=document.createElement('span');
+    note.className='field-note';note.setAttribute('aria-hidden','true');
+    note.textContent=text;legend.append(note);
+  }
+  toastTimer=setTimeout(()=>{
+    main.querySelector('.field-note')?.remove();
+    live.textContent='';live.classList.remove('docked');
+  },inline?2400:3200);
 }
 function persist() {
   if (!saveBoards(book)) $('#storage').textContent='Session only · Storage unavailable';
@@ -106,17 +124,30 @@ function ask(id,question) {
 function menu(){
   const links = ids=>ids.map(id=>`<button data-go="${id}">${icon(routes[id][0])}${routes[id][1]}</button>`).join('');
   show('Club directory',`<div class="menu-list">
-    <h3>Play & compete</h3>${links(['schedule','active','season','rewards','host','room'])}
+    <h3>Play & compete</h3><button data-action="duels">${icon('flag')} Beat the crew</button>${links(['schedule','active','season','rewards','host',...(roomsEnabled?['room']:[])])}
     <h3>Your clubhouse</h3>${links(['profile','wallet','studio','locker','verify','guides'])}
     <h3>Help & information</h3><button data-action="coach">${icon('user')}Meet the crew</button>
     ${links(['rules','support','privacy','terms','collectibles','fantasy'])}</div>`);
 }
 function help(){
+  const r=['host','room'].includes(view) ? roomContext : null;
+  const s=book.current;
+  const cap=r?.pickLimit??(r?Math.min(r.cap||5,r.players?.[r.me]?.vip?10:5):s.party?3:pickLimit(s.game));
+  const pick=r?'Choose at least one square and tap Ready. Every guest needs one open spot.':
+    s.party?'The first player chooses, then passes this device. Each seat needs a different square.':
+      'Tap an open number or use Quick pick. Tap again to release it. Arrow keys move, Space selects.';
+  const lock=r?'The host locks the board when everyone is ready and plays each quarter.':
+    s.config.tier?'Review the entry in practice credits. Confirm to lock your picks and show the digits.':
+    s.party?'The draw starts when the last player locks in.':'Lock in to reveal the shuffled digits.';
+  const extra=r?'Send a preset reaction before the final. Everyone gets 5 credits per teammate, up to 20, plus 10 each if all react.':
+    s.party?'Compare direct hits in Standings. The first seat earns XP and 5 practice credits per teammate.':
+      s.duel?'Each of you gets three picks. Direct hits decide the game. Predict at least one quarter to let correct calls break a tie.':
+        'Predict which team adds more points in the next quarter for 10 XP. A fresh board earns 25 XP. Each direct hit adds 40 XP.';
   show('How to play',`<ol class="guide">
-    <li><strong>Pick up to ${book.current.party?3:pickLimit(book.current.game)} squares</strong>Tap any open number or use Quick pick. Tap again to remove. Arrow keys move, Space selects.</li>
-    <li><strong>Lock in</strong>Digits 0–9 appear across the top for home and along the left for away.</li>
-    <li><strong>Read the last digits</strong>At 17–13, find home 7 and away 3. Their intersection wins that period. Play four simulated quarters, including overtime if tied.</li>
-    <li><strong>Make a quarter call</strong>Predict which team adds more points in the next quarter alone for 10 XP. A new board earns 25 XP and each direct hit adds 40 XP. Tied in Q4? Regulation and overtime each get a winner.</li>
+    <li><strong>Pick up to ${cap} ${cap===1?'square':'squares'}</strong>${pick}</li>
+    <li><strong>Lock in</strong>${lock} Home digits run across the top, away digits down the left.</li>
+    <li><strong>Read the last digits</strong>At 17–13, find home 7 and away 3. Their intersection wins. A tie in Q4 gives regulation and overtime a winner each.</li>
+    <li><strong>${r||s.party?'Play together':s.duel?'Face the crew':'Make a quarter call'}</strong>${extra}</li>
     </ol><p>All games are simulations. Credits and collectibles have no cash value.</p>
     <div class="row"><button class="secondary" data-action="learn">Try an example</button><button class="primary" data-action="close">Got it ${icon('check')}</button></div>
     <button class="textbutton" data-go="rules">Rules & scoring ${icon('next')}</button>`);
@@ -143,6 +174,14 @@ function applyMarker(id){
   assignSquare=null;
   modal.close(); persist(); go('board'); coach.notify('equip'); toast('Square marker selected');
 }
+function startDuel(index){
+  const opponent=buildDuel(index,randomSeed());
+  if(!opponent)return;
+  const session=createSession(randomSeed(),book.current.game.match);
+  session.duel={id:opponent.id,nonce:opponent.nonce};
+  useBoard(session);
+  toast('You vs '+opponent.name+' · Pick up to three squares');
+}
 function partyMenu(){
   show('Game night',`<p>2–4 players take turns here. Each picks up to three unclaimed squares. Seat 1 earns XP and 5 practice credits per teammate.</p>
     <div class="names">${seatColors.map((color,i)=>`<label><b style="color:${color}">Seat ${i+1}</b><input maxlength="16" autocomplete="off" placeholder="${i<2?'Nickname':'Optional'}" value="${i===0?esc(club.name.slice(0,16)):i===1?'Guest':''}"></label>`).join('')}</div>
@@ -166,7 +205,7 @@ function matches(){
 }
 function useBoard(s){
   if(busy)return;
-  cursor=0; resetFocus();selectBoard(book,s);seal(s);persist();go('board');
+  cursor=0; resetFocus();main.querySelector('.large-grid .tiles')?.scrollTo(0,0);selectBoard(book,s);seal(s);persist();go('board');
   if(!s.game.picks.length)coach.notify('pregame');
 }
 function newBoard(seed,match,rival=null){
@@ -175,26 +214,64 @@ function newBoard(seed,match,rival=null){
   const create=()=>useBoard(createSession(seed,match,f,0,rival));
   // An accepted challenge uses exactly the sender’s pick limit.
   if(!same || !progress(same))return create();
-  if(!rival || same.game.phase==='playing'){
+  if(!rival || (same.rival?.name===rival.name && String(same.rival.picks)===String(rival.picks))){
     useBoard(same);toast('Resumed your saved game.');return;
+  }
+  if(same.game.phase==='playing'){
+    show('This draw is underway',`<p>Your picks are locked. Finish your saved board, then reopen the invitation from ${esc(rival.name)} to play a free rematch. Your first result keeps its rewards.</p>
+      <button class="primary" data-action="resume" data-id="${esc(keyOf(same))}">Resume saved board</button>
+      <button class="secondary" data-action="close">Go back</button>`);
+    return;
   }
   show('Same matchup',`<p>This challenge uses your current draw. Replace your unfinished picks with a fresh start?</p><button class="primary" data-action="accept">Start the challenge</button>`,create);
 }
 function onPlay(f){
-  const found=all().find(s=>s.config.fixture===f.id);
+  const candidates=all().filter(s=>s.config.fixture===f.id);
+  const found=candidates.find(s=>s.game.phase!=='final') || candidates.find(s=>!s.config.replay) || candidates[0];
   if(found && found.game.phase!=='final') {
-    if (!found.game.picks.length && found.game.phase==='picking' && found.config.tier!==(f.tier||0))
+    if (!found.rival && !isReplay(found) && !found.game.picks.length && found.game.phase==='picking' && found.config.tier!==(f.tier||0))
       return useBoard(createSession(f.seed,f.match,f,f.tier,null,null,!!f.tier && getRewards().vip));
     useBoard(found);toast('Resumed your saved matchup');return;
   }
-  if(found || alreadyPlayed(f)){
+  if(found || alreadyPlayed(f) || readSeason().games.some(g=>g.id===f.id)){
+    const original=found;
     show('Replay this game?',`<p>The same scores and digits will play again for free. The first result keeps its points and credits.</p>
       <button class="primary" data-action="accept">Replay for practice</button>
-      ${found?'<button class="secondary" data-action="resume" data-id="'+all().indexOf(found)+'">View final board</button>':''}`,
+      ${found?'<button class="secondary" data-action="resume" data-id="'+esc(keyOf(original))+'">View final board</button>':''}`,
       ()=>useBoard(createSession(f.seed,f.match,f)));
     return;
   }
   useBoard(createSession(f.seed,f.match,f,f.tier,null,null,!!f.tier && getRewards().vip));
+}
+function isReplay(s) {
+  return !!s.config.replay || !!s.config.fixture && (alreadyPlayed(s.game) || readSeason().games.some(g=>g.id===s.config.fixture));
+}
+function chooseTier(){
+  const s=book.current;
+  if(!changing() || !fixture() || s.rival || isReplay(s))return;
+  const vip=getRewards().vip;
+  const count=s.game.picks.length;
+  const choices=[0,...tiers].map(tier=>{
+    const next=switchTier(s,tier,vip);
+    const active=tier===s.config.tier && next?.game.limit===s.game.limit;
+    const detail=!next?(tier?'VIP only':'5 max'):active?'Current':next.game.limit+' picks';
+    return `<button data-action="setTier" data-id="${tier}" aria-pressed="${active}" ${!next||active?'disabled':''}>
+      <b>${tier?fmt(tier*100)+' cr':'Free'}</b><small>${detail}</small></button>`;
+  }).join('');
+  show('Change this board’s tier',`<p>Choose the practice credits per square. This keeps your picks, markers and draw. You’ll review the total before locking a credit board.</p>
+    <div class="entry-tiers">${choices}</div>
+    ${count>5?'<p>To switch to Free, remove picks until you have five or fewer.</p>':''}
+    ${!vip?'<button class="textbutton" data-go="season">Get VIP with a free season pass</button>':''}
+    <button class="secondary" data-action="close">Keep this tier</button>`);
+}
+function setTier(tier){
+  const s=book.current;
+  if(isReplay(s))return;
+  const next=switchTier(s,tier,getRewards().vip);
+  if(!next)return;
+  modal.close();book.current=next;seal(next);persist();render();
+  $('[data-action="tiers"]')?.focus({preventScroll:true});
+  toast(tier?`${tier} practice credits per square · Up to ${next.game.limit} picks`:'Free board · Up to 5 picks');
 }
 function statement(s){
   if(!s.config.tier || s.game.phase!=='final')return null;
@@ -203,7 +280,11 @@ function statement(s){
 function render(){
   if(view!=='board')return;
   const s=book.current;
-  main.innerHTML=boardHTML({...s,fixture:fixture(),auto:!!autoTimer,cursor,activeQuarter,pattern,regulation,statement:statement(s)});
+  const previous=main.querySelector('.large-grid .tiles');
+  const x=previous?.scrollLeft||0, y=previous?.scrollTop||0;
+  main.innerHTML=boardHTML({...s,roomsEnabled,replay:!!s.config.replay || changing() && isReplay(s),fixture:fixture(),auto:!!autoTimer,cursor,activeQuarter,pattern,regulation,statement:statement(s)});
+  const tiles=main.querySelector('.large-grid .tiles');
+  if(tiles)tiles.scrollTo(x,y);
 }
 function markerUsed(s,after=false){
   const tally=new Map();
@@ -261,6 +342,7 @@ function review(){
     ${receiptHTML(s)}
     <p>${s.game.picks.length} × ${s.config.tier} = <b>${cost} practice credits</b>. You have ${fmt(readBank().cents)}. Locking fixes these picks. Credits are free and have no cash value.</p>
     ${enough?`<button class="primary" data-action="accept">Lock for ${cost} credits</button>`:'<button class="primary" data-go="wallet">Free refill</button>'}
+    ${!enough?'<button class="secondary" data-action="tiers">Change tier</button>':''}
     <button class="textbutton" data-go="terms">Terms of play</button>`,lockIn);
 }
 async function lockIn(){
@@ -279,7 +361,15 @@ async function lockIn(){
   if(s.config.tier){
     busy=true;
     try { await enter(s.game,s.config,info(s)); }
-    catch(error){toast(error.message);return;}
+    catch(error){
+      if(recoverEntries(book,readBank())){persist();render();toast('Your previous entry is restored. Check My boards.');}
+      else if(error.code?.startsWith('WALLET_')){
+        show('Entry paused',`<p>Your browser could not save the practice entry. No new credits were used. Free up browser storage and retry or switch this board to Free.</p>
+          <button class="primary" data-action="tiers">Change tier</button>
+          <button class="secondary" data-action="close">Keep my picks</button>`);
+      } else toast(error.message);
+      return;
+    }
     finally {busy=false;}
   }
   s.game=lock(s.game);
@@ -304,7 +394,7 @@ async function settleFinal(s){
 }
 function finish(s){
   const {game,party,rival,calls,config}=s;
-  s.award=recordGame(club,withFixture(s),rival,calls);
+  s.award=recordGame(club,withFixture(s),rival,calls,s.duel?duelResult(s.duel,game,calls):undefined);
   s.earned=recordSeason(game,scheduled(s),{groupSize:party?.players.length||1,club,tier:config.tier});
   markerUsed(s,true);
   if(party && s.award)s.bonus=groupBonus(party.players.length);
@@ -339,7 +429,7 @@ async function share(){
   const url=await shareGame(withFixture(s),club);
   show('Challenge a friend',`<p>The link includes your nickname and picks. Send it only to people you trust. Each player plays the same simulation independently.</p>
     <input readonly id="link" aria-label="Challenge link"><button class="primary" data-action="copy">Copy link ${icon('share')}</button>
-    <button class="textbutton" data-go="host">Want a live group board? Host a room</button>`);
+    ${roomsEnabled?'<button class="textbutton" data-go="host">Want a live group board? Host a room</button>':'<button class="textbutton" data-action="party">Play on one device</button>'}`);
   $('#link').value=url; $('#link').select();
 }
 function openChallenge(){
@@ -360,10 +450,30 @@ function coachState(){
     roomsEnabled,pickLimit:room?(room.pickLimit??Math.min(room.cap || 5,room.players?.[room.me]?.vip?10:5)):(s.party?3:pickLimit(game)),tier:room?.rules?.tier??s.config.tier,rules:room?'community':'house',fill:room?.fill??s.config.fill,
     round:f?.round||'',vip:getRewards().vip,results:periodResults(game,f?.round)};
 }
-async function roomFinish(r){
+function rewardRoom(r){
+  const mine=r.players[r.me];
+  if(!mine || mine.left || r.turn!==4)return;
+  // The room draw has its own random seed, distinct from a scheduled game.
+  // The season journal records scores and the pick count, never the seat key.
+  const xp=recordRoomFinish(club,r);
+  if(xp && mine.marker){
+    const wins=periodResults(r).filter(p=>mine.picks.includes(p.hits[0].index)).length;
+    recordMarkerUse(mine.marker,{squares:mine.picks.length,games:1,wins});
+  }
+  recordSeason({seed:r.seed,match:r.match,phase:'final',picks:mine.picks,
+    homeDigits:r.homeDigits,awayDigits:r.awayDigits,quarters:r.quarters},null,{groupSize:r.count});
+  if(temporarySeason())$('#storage').textContent='Season points in this tab only · Storage unavailable';
+  return xp;
+}
+async function roomFinish(r,current){
   if(!r?.id||r.turn!==4||!r.bonus)return;
-  const credited=await awardBonus('room:'+r.id,r.bonus,'Room huddle · '+r.count+' players');
-  if(!credited.repeated){toast('+'+fmt(r.bonus)+' huddle credits');coach.notify('final');header();}
+  const credited=await awardBonus('room:'+r.id,r.bonus,'Room huddle · '+r.count+' players','Huddle bonus',current);
+  if(current && !current())return;
+  const xp=rewardRoom(r);
+  if(!credited.repeated || xp){
+    toast(['+'+fmt(r.bonus)+' huddle credits',xp?'+'+xp+' XP':''].filter(Boolean).join(' · '));
+    coach.notify('final');header();
+  }
 }
 function go(next,arg,fromLink=false){
   if(!Object.hasOwn(routes,next)||next==='more'||busy)return;
@@ -374,8 +484,14 @@ function go(next,arg,fromLink=false){
   if(!fromLink && location.hash!=='#'+next)history.pushState(null,'','#'+next);
   header(); main.dataset.view=next;
   const s=book.current;
-  const shared={view,club,go,toast,ask,onChange:header};
-  if(next==='board')render();
+  const shared={view,club,go,toast,ask,roomsEnabled,onChange:header};
+  if(next==='board'){
+    if(changing() && s.config.tier && s.game.limit===5 && getRewards().vip){
+      const upgrade=switchTier(s,s.config.tier,true);
+      if(upgrade){book.current=upgrade;seal(upgrade);persist();}
+    }
+    render();
+  }
   else if(next==='support'||next==='fantasy')cleanup=mountSupport(main,shared);
   else if(next==='arcade')cleanup=mountArcade(main,{best:club.best,onResult(id,score){
     const xp=recordArcade(club,id,score);
@@ -383,9 +499,9 @@ function go(next,arg,fromLink=false){
     if(activity.orange)awardBonus('arcade:'+Math.floor(Date.now()/86400000),1000,'First arcade round today','Arcade bonus').then(header);
     header();toast('Round complete · +'+xp+' XP'+(activity.orange?' · +10 practice credits':''));coach.notify('arcade');
   }});
-  else if(next==='lounge'||next==='profile')cleanup=mountClub(main,{...shared,game:withFixture(s),teams,onPlay:newBoard,
+  else if(next==='lounge'||next==='profile')cleanup=mountClub(main,{...shared,game:()=>withFixture(book.current),teams,onPlay:newBoard,
     onShare:g=>recordActivity('share',boardKey(g)),
-    extras:()=>extras({view,club,boards:visible(),rooms:roomSummary(),rewards:getRewards(),team:getFavorite(),balance:readBank().cents})});
+    extras:()=>extras({view,club,boards:visible(),rooms:roomSummary(),roomsEnabled,rewards:getRewards(),team:getFavorite(),balance:readBank().cents})});
   else if(['schedule','season','rewards'].includes(next))cleanup=mountSeason(main,{...shared,onPlay,active:active()});
   else if(['studio','locker'].includes(next)) {
     cleanup=mountStudio(main,{...shared,start:arg,vip:getRewards().vip,team:getFavorite(),getSound:()=>book.sound,
@@ -445,16 +561,21 @@ function route(initial=false){
 
 const actions={
   ...Object.fromEntries(['board','lounge','arcade','profile','locker','schedule','studio','verify','active','wallet'].map(v=>[v,()=>go(v)])),
-  more:menu,help,matches,match:i=>useBoard(createSession(randomSeed(),i)),coach:()=>ask(),
-  close:()=>modal.close(),accept:()=>{const fn=pending;pending=null;modal.close();fn?.();},
+  duels:()=>show('Beat the crew',duelChoices()),duel:startDuel,
+  zoom:()=>zoomBoard(main),more:menu,help,matches,match:i=>useBoard(createSession(randomSeed(),i)),coach:()=>ask(),
+  close:()=>modal.close(),accept:()=>{const fn=pending;pending=null;modal.close();return fn?.();},
   sound:()=>{book.sound=!book.sound;header();persist();playTone();},
-  resume:i=>useBoard(all()[i]),
+  resume:(_,id)=>{
+    const item=all().find(s=>keyOf(s)===id);
+    if(item)useBoard(item);
+    else {modal.close();go('active');toast('This game changed in another tab.');}
+  },
   markers:()=>markerMenu(),one:i=>markerMenu(i),use:i=>applyMarker(listMarkers()[i].id),
   markerStudio:()=>go('studio','select'),
   rooms:()=>go(roomSummary().length?'room':'host'),
   party:partyMenu,host:startParty,ready:()=>{modal.close();window.scrollTo(0,0);},
-  pick,lock:review,receipt:()=>show('Practice breakdown',receiptHTML(book.current,statement(book.current))),
-  learn:()=>show('Read a winning score',example()),
+  tiers:chooseTier,setTier,pick,lock:review,receipt:()=>show('Practice breakdown',receiptHTML(book.current,statement(book.current))),
+  learn:()=>openLesson(show,modal),
   explain:()=>ask('coach101','17–13'),
   patterns:()=>ask('flags','How do Green points work?'),
   predict:i=>{
@@ -472,11 +593,15 @@ const actions={
     if(party)return update(partyClear(party),true);
     update({...game,picks:[]});
   },
-  advance:()=>{stopAuto();advanceQuarter();},
+  advance:()=>{stopAuto();return advanceQuarter();},
   auto:()=>{
-    if(autoTimer)stopAuto();
-    else {autoTimer=setInterval(advanceQuarter,3100);advanceQuarter();}
-    render();
+    if(autoTimer){stopAuto();render();return;}
+    autoTimer=setInterval(async()=>{
+      const focused=document.activeElement?.dataset.action==='auto';
+      await advanceQuarter();
+      if(focused && view==='board' && document.activeElement===document.body)focusControl('auto');
+    },3100);
+    return advanceQuarter();
   },
   replay:i=>{
     stopAuto();resetFocus();
@@ -495,7 +620,17 @@ const actions={
     }catch{$('#link').select();$('#modalTitle').textContent='Copy the selected link';}
   }
 };
-document.addEventListener('click',e=>{
+function focusControl(action,id,tile=false){
+  const target=tile?$('.tile[tabindex="0"]'):
+    main.querySelector(`button[data-action="${action}"]${id===undefined?'':'[data-id="'+CSS.escape(id)+'"]'}:not(:disabled)`) ||
+    main.querySelector('.ticket .primary:not(:disabled)') || main.querySelector('.primary:not(:disabled)');
+  if(!target)return;
+  target.focus({preventScroll:true});
+  const rect=target.getBoundingClientRect(),nav=$('.nav nav');
+  const end=getComputedStyle(nav).position==='fixed'?nav.getBoundingClientRect().top:innerHeight;
+  if(rect.top<6 || rect.bottom>end-6)target.scrollIntoView({block:'center',inline:'nearest'});
+}
+document.addEventListener('click',async e=>{
   if(busy)return;
   const btn=e.target.closest('button[data-action],button[data-go],button[data-ask]');
   if(!btn)return;
@@ -504,12 +639,11 @@ document.addEventListener('click',e=>{
   if(persona)return ask(persona,btn.dataset.question);
   if(!Object.hasOwn(actions,action))return;
   if(['matches','help','share'].includes(action)&&autoTimer){stopAuto();render();}
-  actions[action](Number(id));
-  if(e.detail===0 && !modal.open && !btn.isConnected){
-    const next=btn.matches('.tile')?$('.tile[tabindex="0"]'):id!==undefined?
-      $(`button[data-action="${action}"][data-id="${id}"]`):
-      $(`button[data-action="${action}"]:not(:disabled)`)||$('.primary:not(:disabled)');
-    next?.focus({preventScroll:true});
+  const origin=view;
+  await actions[action](Number(id),id);
+  if(e.detail===0 && view===origin && !modal.open && !btn.getClientRects().length &&
+    (document.activeElement===document.body || document.activeElement===btn)){
+    focusControl(action,id,btn.matches('.tile'));
   }
 });
 main.addEventListener('keydown',e=>{
@@ -548,8 +682,18 @@ window.addEventListener('storage',e=>{
   if(e.key==='football-squares.club.v1'){Object.assign(club,loadClub());header();}
 });
 coach=mountCoach($('#coach'),{getState:coachState,go,toast,ask});
+// A reload might interrupt a credit entry or a final before the second
+// storage write. Pending receipts are recoverable even on non-current boards.
+const journal=readBank();
+const restored=recoverEntries(book,journal);
 seal(book.current);
 persist();
 route(true);
+if(restored)toast('Recovered a practice entry. Your locked picks are in My boards.');
 if(book.current.game.phase==='picking' && !currentPicks().length && view==='board')coach.notify('pregame');
-if(book.current.game.phase==='final')settleFinal(book.current).then(header).catch(error=>toast(error.message));
+for(const s of all()){
+  const id=boardKey(s.game);
+  if(s.game.phase==='final' && ((s.config.tier && journal.tickets['entry:'+id]) ||
+    (s.party && s.bonus && !journal.seen.includes('bonus:party:'+id))))
+    settleFinal(s).then(header).catch(error=>toast(error.message));
+}

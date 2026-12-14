@@ -159,3 +159,12 @@ test('loopback desk, private briefing and health endpoints render outside the ga
   const data = await (await fetch(base + '/internal/health')).json()
   assert.deepEqual(Object.keys(data).sort(), ['failed', 'requests', 'rooms', 'upSince'])
 })
+
+test('the operator distinguishes an original, its free replay and a true duplicate',async()=>{
+  const game=toggle(createGame(91),5)
+  const row={game,config:{replay:true,tier:0}}
+  const original={game,duel:{id:'b'}}
+  const report=await check({[keys.boards]:{...row,other:[original,row]}})
+  assert.deepEqual(report.boards.rows.map(r=>r.mode),['Replay','Crew duel','Replay'])
+  assert.deepEqual(report.boards.rows.map(r=>r.issue),['','','Repeated board'])
+})

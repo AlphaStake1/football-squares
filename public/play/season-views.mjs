@@ -344,7 +344,7 @@ function rewardDetails(vip) {
     <tbody>${join([...tiers.keys()].map(tier => `<tr><th scope="row">${tier ? num(tier) + ' cr' : 'Starter'}</th>
       ${join([1,5,10].map(picks=>`<td>${picks===10 && !tier ? '–' : !vip && (tier>=100 || picks===10) ?
         'VIP' : num(blueBreakdown({tier,picks,vip}).total)}</td>`))}</tr>`))}</tbody></table>
-    <p>Each matchup counts once, including in a group. An unscheduled board counts toward the current round.</p>
+    <p>Each draw counts once. Quick play and verified invite rooms count as Starter boards in the current round, with regular Green points. The matchup and credit tier in a room affect its prizes separately.</p>
   </details>`
 }
 function weeklyMission(label, done, benefit) {
@@ -478,7 +478,7 @@ export function tierDialog(state,ui) {
   return ['Find a board tier',`<p>Rank new boards by simulated popularity and your preference. Every tier uses free practice credits.</p>
     ${selection}<div class="sn-pair">${bands}${style}</div>
     <div class="sn-note">${when(game,ui.local)}${game.kickoff ? (ui.local ? ' local' : ' ET') : ''}${cutoff(game)}</div>
-    ${locked ? '<p class="sn-alert">This game has picks or a recorded result. It keeps its original tier, and finished games replay free.</p>' : ''}
+    ${locked ? '<p class="sn-alert">Open a draft to change its tier before locking. Locked entries keep their tier and finished games replay free.</p>' : ''}
     <div class="sn-recommendations">${join(shown.map(({ tier, rules, available, interest, before, fill, forecast, normal, overtime, limit },i)=>
       `<section class="sn-tier">
         <div class="sn-line"><h3>${num(tier)} credits <span class="sn-sub">per square</span></h3>

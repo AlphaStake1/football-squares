@@ -107,6 +107,82 @@ test('hard expiry rejects stale links on access and sweep removes unused rooms',
   }
 });
 
+test('seat snapshots protect two tabs without blocking edits by other players', async () => {
+  const {host, guest, join} = await openRoom();
+  await join();
+  const [a,b] = await Promise.allSettled([
+    host('pick',{expectedPicks:[],picks:[18]}),
+    host('pick',{expectedPicks:[],picks:[27]}),
+  ]);
+  assert.equal([a,b].filter(x=>x.status==='fulfilled').length,1);
+  assert.equal([a,b].find(x=>x.status==='rejected').reason.status,409);
+  const mine = (await host('read')).players[0].picks;
+  for (const picks of [[],[51],mine]) {
+    await assert.rejects(host('pick',{expectedPicks:[],picks,ready:picks===mine}),/another tab/);
+  }
+  // Another guest's independent action changes the room revision only.
+  await guest('pick',{expectedPicks:[],picks:[9],ready:true});
+  const ready = await host('pick',{expectedPicks:mine,picks:mine,ready:true});
+  assert.deepEqual(ready.players[0].picks,mine);
+  await host('unready',{expectedPicks:mine});
+  await host('pick',{expectedPicks:mine,picks:[55],ready:true});
+  await assert.rejects(host('unready',{expectedPicks:mine}),/another tab/);
+  const locked = await host('lock');
+  assert.deepEqual(locked.players.map(p=>p.picks),[[55],[9]]);
+});
+
+test('cleanup follows the paginated store interface with a two-page and 32-delete limit', async () => {
+  const now = Date.now(), prefix = 'huddle-v2/';
+  const blob = (i,age=roomLifetime)=>({key:prefix+(now-age)+'-'+i.toString(16).padStart(32,'0')});
+  for (const size of [3,50]) {
+    const removed = [];
+    let pages = 0;
+    const store = {
+      async *list(options) {
+        assert.deepEqual(options,{prefix,paginate:true});
+        for (let n=0;n<3;n++) {
+          pages++;
+          yield {blobs:[blob(300,10),{key:prefix+'missing'},
+            ...Array.from({length:size},(_,i)=>blob(n*size+i))]};
+        }
+      },
+      delete:async k=>removed.push(k),
+    };
+    await prune(store,now);
+    assert.equal(pages,size===3 ? 2 : 1);
+    assert.deepEqual(removed,Array.from({length:Math.min(32,size*2)},(_,i)=>blob(i).key));
+  }
+});
+
+test('the host receives the room before slow cleanup finishes, even without a runtime hook',async()=>{
+  const origin = 'https://example.test';
+  for (const mode of ['wait','missing','throws']) {
+    const store = new MemoryStore();
+    let release, task, begin;
+    const started = new Promise(resolve=>{begin=resolve});
+    const blocked = new Promise(resolve=>{release=resolve});
+    store.list = async function* () { begin(); await blocked; throw new Error('Cleanup failed'); };
+    const context = mode==='missing' ? undefined : {
+      waitUntil(work) { task=work; if (mode==='throws') throw new Error('No background support'); },
+    };
+    const request = new Request(origin,{method:'POST',headers:{origin,'content-type':'application/json'},
+      body:JSON.stringify(setup)});
+    const response = handle(request,store,origin,context);
+    try {
+      await started;
+      const result = await Promise.race([response,new Promise(resolve=>setImmediate(()=>resolve(null)))]);
+      assert.equal(result?.status,200);
+      const {id,key} = await result.json();
+      const owner = await operate(store,{id,key,secret:setup.secret,action:'read'});
+      assert.equal(owner.me,0);
+      if (mode!=='missing') assert.ok(task instanceof Promise);
+    } finally {
+      release();
+      await task;
+    }
+  }
+});
+
 test('hosts can choose real seats only, premium access respects pass, no silently added crowd', async () => {
   const {host, join, guest} = await openRoom({boost:boosts[2], vip:true, vipOnly:true});
   await assert.rejects(join(),/VIP/);

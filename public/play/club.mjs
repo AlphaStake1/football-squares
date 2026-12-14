@@ -1,5 +1,6 @@
 // All scores and invitations are local, friendly challenges. They convey no authority.
 import { getFixture } from './season-fixtures.mjs'
+import { coachRoster } from './coach-playbook.mjs'
 import { scoringPeriods } from './scoring.mjs'
 const matchup = (g,teams) => getFixture(g.fixture) || teams[g.match]
 const validFixture = g => {
@@ -28,7 +29,10 @@ const badges = [
   ['bolt','Double threat','Play Field Goal and Route Rush', c => c.kick && c.rush],
   ['fire','Hot streak','Play three days in a row', c => c.longest >= 3],
   ['star','All-star','Reach level five', c => c.level >= 5],
-  ['cup','Veteran','Finish ten unique boards', c => c.boards >= 10]
+  ['cup','Veteran','Finish ten unique boards', c => c.boards >= 10],
+  ['bolt','Arcade tour','Play all three arcade games', c => c.kick && c.rush && c.snap],
+  ['target','First upset','Beat a guide at their own game', c => defeated(c) > 0],
+  ['cup','Crew champion','Beat all 12 guides', c => defeated(c) === coachRoster.length]
 ]
 
 // Earlier scorecards have four recorded outcomes, even if the simulation
@@ -39,7 +43,20 @@ function cleanEntry(g) {
   if (!boardOK(g) || !g.picks.length || !valid(g.home, 999) || !valid(g.away, 999)
       || !valid(g.hits, periods) || !valid(g.day, 1000000)) return null
   const {seed,match,picks,home,away,hits,day} = g
-  return {seed,match,picks:[...picks],home,away,hits,periods,day,...(validFixture(g)?{fixture:g.fixture,limit:g.limit===10?10:5}:{})}
+  const crew = nameOK(g.crew?.name) && ['you','opponent','tie'].includes(g.crew?.winner) &&
+    ['hits','calls','tie'].includes(g.crew?.decidedBy)
+    ? {name:g.crew.name,winner:g.crew.winner,decidedBy:g.crew.decidedBy} : null
+  return {seed,match,picks:[...picks],home,away,hits,periods,day,...(crew?{crew}:{}),...(validFixture(g)?{fixture:g.fixture,limit:g.limit===10?10:5}:{})}
+}
+const defeated = club => coachRoster.filter(g=>club.crewRecord?.[g.id]?.you>0).length
+function crewRecord(raw) {
+  const totals={}
+  for(const {id} of coachRoster){
+    const item=raw?.[id]
+    if(item && ['you','opponent','tie'].every(k=>valid(item[k])))
+      totals[id]={you:item.you,opponent:item.opponent,tie:item.tie}
+  }
+  return totals
 }
 function normalize(input) {
   const x = input || {}
@@ -58,7 +75,7 @@ function normalize(input) {
     name:nameOK(x.name) ? x.name : 'Rookie', xp, level:1+Math.floor(xp/100),
     best:{kick:number(x.best?.kick), rush:number(x.best?.rush),...(x.best?.snap!==undefined?{snap:number(x.best.snap,100)}:{})},
     snap:number(x.snap), boards, periods, hits:number(x.hits), kick:number(x.kick), rush:number(x.rush),
-    last, streak, longest:Math.max(streak,number(x.longest)), history, seen, duel,
+    last, streak, longest:Math.max(streak,number(x.longest)), history, seen, duel, crewRecord:crewRecord(x.crewRecord),
     daily:{day:utc(), boards:number(daily.boards), runs:number(daily.runs), full:number(daily.full)}
   }
 }
@@ -114,11 +131,46 @@ export function correctCalls(quarters, calls = []) {
   }, 0)
 }
 const validOutcome = q => valid(q?.index,99) && valid(q.home,999) && valid(q.away,999)
+const validFinal = quarters => Array.isArray(quarters) && quarters.length === 4 &&
+  Array.from(quarters).every((q,i) => validOutcome(q) &&
+    (!q.regulation || i===3 && validOutcome(q.regulation) && q.regulation.home===q.regulation.away))
 
-export function recordGame(club, game, challenger, calls = []) {
-  if (!boardOK(game) || game.phase !== 'final' || !game.picks.length || !Array.isArray(game.quarters)
-      || game.quarters.length !== 4 || !game.quarters.every((q,i) => validOutcome(q) &&
-        (!q.regulation || i===3 && validOutcome(q.regulation) && q.regulation.home===q.regulation.away))) return 0
+function creditBoard(club, key, periods, hits, picks, correct = 0) {
+  club.seen.push(key)
+  club.hits += hits
+  club.periods += periods
+  club.boards++
+  return reward(club, 25 + 40*hits + 10*correct, picks >= 3 ? ['boards','full'] : ['boards'])
+}
+
+// Called after the room's draw and local grant have been verified. Only the
+// draw key and aggregate progress survive. Room play has no solo rematch.
+export function recordRoomFinish(club, room) {
+  if (room?.turn !== 4 || room.locked === false || !seedOK(room.seed) || !valid(room.match,3) ||
+      !validFinal(room.quarters) || !Array.isArray(room.players) || room.players.length < 2 ||
+      room.players.length > 20 || !valid(room.me,room.players.length-1)) return 0
+  const cap = room.cap ?? 10
+  if (!valid(cap,10) || !cap || room.players[room.me]?.left) return 0
+  const occupied = new Set()
+  for (const seat of room.players) {
+    const limit = seat?.vip === false ? Math.min(5,cap) : cap
+    if (!picksOK(seat?.picks,limit) || !seat.picks.length) return 0
+    for (const pick of seat.picks) {
+      if (!valid(pick,99) || occupied.has(pick)) return 0
+      occupied.add(pick)
+    }
+  }
+  refresh(club)
+  const key = boardKey(room)
+  if (club.seen.includes(key)) return 0
+  const picks = room.players[room.me].picks
+  const periods = scoringPeriods(room.quarters)
+  const hits = periods.filter(q => picks.includes(q.index)).length
+  return creditBoard(club,key,periods.length,hits,picks.length)
+}
+
+export function recordGame(club, game, challenger, calls = [], crew) {
+  if (!boardOK(game) || game.phase !== 'final' || !game.picks.length || !validFinal(game.quarters)) return 0
   refresh(club)
   const key = boardKey(game)
   const outcomes = scoringPeriods(game.quarters)
@@ -134,12 +186,13 @@ export function recordGame(club, game, challenger, calls = []) {
   }
   if (original || club.seen.includes(key)) { saveClub(club); return 0 }
   const {home,away} = game.quarters[3]
-  club.history = [cleanEntry({...game,home,away,hits,periods,day:utc()}), ...club.history].slice(0,HISTORY)
-  club.seen.push(key)
-  club.hits += hits
-  club.periods += periods
-  club.boards++
-  return reward(club, 25 + 40*hits + 10*correctCalls(game.quarters, calls), game.picks.length >= 3 ? ['boards','full'] : ['boards'])
+  club.history = [cleanEntry({...game,home,away,hits,periods,day:utc(),crew}), ...club.history].slice(0,HISTORY)
+  if(crew?.complete && coachRoster.some(g=>g.id===crew.id && g.name===crew.name) &&
+    ['you','opponent','tie'].includes(crew.winner)){
+    const totals=club.crewRecord[crew.id]??={you:0,opponent:0,tie:0}
+    totals[crew.winner]++
+  }
+  return creditBoard(club,key,periods,hits,game.picks.length,correctCalls(game.quarters,calls))
 }
 export function recordArcade(club, id, score) {
   if (!['kick','rush','snap'].includes(id) || !valid(score,id==='snap'?100:1e9)) return 0
@@ -157,9 +210,7 @@ function invitation(g, name) {
   return u.href
 }
 export async function shareGame(game, club) {
-  const link = invitation(game,club.name)
-  try { await navigator.clipboard.writeText(link) } catch { /* A selectable link remains available. */ }
-  return link
+  return invitation(game,club.name)
 }
 export function readChallenge() {
   try {
@@ -209,13 +260,14 @@ function dailyCard(c) {
 
 function historyCard(c,teams) {
   return `<section class="club-card club-span"><div class="club-row"><h2>Game history</h2>${lbl('Last 12 boards')}</div>
-    ${c.history.map((entry,i) => {
+    ${c.history.map(entry => {
       const {away,home} = matchup(entry,teams)
       const day = new Date(entry.day*DAY).toLocaleDateString('en-US',{month:'short',day:'numeric', timeZone:'UTC'})
       return `<div class="club-match"><div><strong>${esc(home.abbr)} ${entry.home} &nbsp;–&nbsp; ${entry.away} ${esc(away.abbr)}</strong>
-        <p>${day} · ${entry.hits} of ${entry.periods} ${entry.periods===5 ? 'periods won · OT' : 'quarters won'}</p></div>
+        <p>${day} · ${entry.hits} of ${entry.periods} ${entry.periods===5 ? 'periods won · OT' : 'quarters won'}</p>
+          ${entry.crew?`<p>vs ${esc(entry.crew.name)} · ${{you:'You won',tie:'Tied',opponent:'Rival won'}[entry.crew.winner]}${entry.crew.decidedBy==='calls'?' on calls':''}</p>`:''}</div>
         <div class="club-picks">${entry.picks.map(i=>`<b>${String(i+1).padStart(2,'0')}</b>`).join('')}</div>
-        <div class="club-actions">${action('share-'+i,'Share','share')}${action('replay-'+i,'Rematch','go')}</div></div>`
+        <div class="club-actions">${action('share-'+boardKey(entry),'Share','share')}${action('replay-'+boardKey(entry),'Rematch','go')}</div></div>`
     }).join('') || `<p>Finish a game to save its final score and challenge a friend to beat your picks.</p>`}
     <div data-fallback role="status"></div>
   </section>`
@@ -235,8 +287,19 @@ function profile(c) {
   </section>`
 }
 
+function rivals(c) {
+  return `<section class="club-card club-span crew-record"><div class="club-row"><h2>Beat the crew</h2>${lbl(defeated(c)+' / '+coachRoster.length+' beaten')}</div>
+    <p>Choose a guide for a fresh game. Results show your wins, losses and ties. Each new game uses a different draw.</p>
+    <div class="crew-stamps">${coachRoster.map(({name,avatar,id},i)=>{
+      const record=c.crewRecord[id]
+      const score=record?record.you+' W · '+record.opponent+' L · '+record.tie+' T':'Play a first match'
+      return `<button data-action="duel" data-id="${i}" class="${record?.you?'beaten':''}" aria-label="Play ${name}, ${score}" title="Play a new match against ${name}">
+        <img loading="lazy" src="${avatar}" alt=""><span><b>${name}</b><small>${score}</small></span>${icon(record?.you?'cup':'go')}</button>`
+    }).join('')}</div></section>`
+}
+
 function awards(c) {
-  return `<section class="club-card club-span"><div class="club-row"><h2>Trophy case</h2>${lbl(badges.filter(b=>b[3](c)).length+' / 6 earned')}</div>
+  return `<section class="club-card club-span"><div class="club-row"><h2>Trophy case</h2>${lbl(badges.filter(b=>b[3](c)).length+' / '+badges.length+' earned')}</div>
     <div class="club-awards">${badges.map(([iconName,name,desc,earned]) =>
       `<div class="club-award ${earned(c) ? 'club-active' : ''}"><div class="club-token">${icon(iconName)}</div>
         <div><strong>${name}</strong><p>${earned(c)?'Earned · ':''}${desc}</p></div></div>`).join('')}</div>
@@ -264,24 +327,80 @@ function lounge(c, recent, teams, today) {
       ${action('daily',rematch?'Play again':'Play daily','go','club-primary')}</div></section>`
 }
 
+// A score can arrive while a player is editing a nickname or about to use
+// the keyboard on a history row. Keep the form and follow the same game.
+function refreshCards(root, html) {
+  const doc = root.ownerDocument
+  const focus = root.contains(doc.activeElement) ? doc.activeElement : null
+  const next = doc.createElement('template')
+  next.innerHTML = html
+  const before = root.querySelector('.club-layout')
+  const after = next.content.querySelector('.club-layout')
+  const replace = (old, fresh) => { if (!old.isEqualNode(fresh)) old.replaceWith(fresh) }
+  for (const selector of ['.club-heading','.club-note']) {
+    replace(root.querySelector(selector),next.content.querySelector(selector))
+  }
+  for (const [i, fresh] of [...after.children].entries()) {
+    const old = before.children[i]
+    if (fresh.matches('.club-player')) {
+      for (const selector of ['.club-heroName','.club-row','progress','.club-stats']) {
+        replace(old.querySelector(selector),fresh.querySelector(selector))
+      }
+      const input = old.querySelector('#club-name')
+      const name = fresh.querySelector('#club-name').value
+      if (name !== input.defaultValue) {
+        const editing = input.value !== input.defaultValue
+        if (!editing) input.value = name
+        input.defaultValue = name
+        old.querySelector('.club-form p').textContent = editing
+          ? 'Another tab changed the nickname. Save to use your draft.'
+          : 'Nickname updated in another tab.'
+      }
+    } else {
+      // Keep a manually selected invitation available when copying is blocked.
+      const fallback = old.querySelector('[data-fallback]')
+      if (fallback?.contains(focus)) fresh.querySelector('[data-fallback]')?.replaceWith(fallback)
+      replace(old,fresh)
+    }
+  }
+  if (focus && doc.activeElement !== focus) {
+    const same = focus.isConnected ? focus : [...root.querySelectorAll('button')].find(button =>
+      JSON.stringify(button.dataset) === JSON.stringify(focus.dataset))
+    const target = same || root
+    target.focus({preventScroll:true})
+  }
+}
+
 export function mountClub(root,{club:c,game,teams,onPlay,onChange,view,extras,onShare}) {
   const isProfile = view === 'profile'
   refresh(c)
   const controller = new AbortController()
   const {signal} = controller
-  let recent, today
-  function render() {
+  let recent, today, displayed
+  function render(live = false) {
     today = {seed:Math.imul(utc(),2654435761)>>>0,match:utc()%4,picks:[]}
-    recent = (finalGame(game) && game) || c.history[0] || game || today
-    root.innerHTML = `<div class="club-root"><div class="club-row club-heading"><h1>${isProfile?'Player profile':'Sports lounge'}</h1>
+    const current = typeof game === 'function' ? game() : game
+    displayed = new Map(c.history.map(entry => [boardKey(entry),entry]))
+    recent = (finalGame(current) && current) || c.history[0] || current || today
+    const html = `<div class="club-root"><div class="club-row club-heading"><h1>${isProfile?'Player profile':'Sports lounge'}</h1>
       <div class="club-streak">${icon('fire')} ${c.last < utc()-1 ? 0 : c.streak} day streak</div></div>
       <div class="club-layout">
       ${extras?.()||''}${isProfile?profile(c):lounge(c,recent,teams,today)}
       ${dailyCard(c)}
-      ${isProfile?awards(c):''}
+      ${isProfile?awards(c)+rivals(c):''}
       ${historyCard(c,teams)}</div><p class="club-note">${sessionOnly ? 'Storage unavailable. Progress lasts for this session only.' : 'Scores and progress stay in this browser.'} Day boundaries use UTC.</p></div>`
+    if (live) refreshCards(root, html)
+    else root.innerHTML = html
   }
   render()
+  const sources = new Set([KEY,'football-squares.bank.v2','football-squares.board.v1',
+    'football-squares.season.2026.v1','football-squares.studio.v1'])
+  root.ownerDocument?.defaultView?.addEventListener('storage', event => {
+    if (!sources.has(event.key) && !event.key?.startsWith('football-squares.community.v1.seat.')) return
+    if (event.newValue === null && event.key === 'football-squares.board.v1') return
+    if (event.key === KEY) refresh(c)
+    render(true)
+  },{signal})
   root.addEventListener('submit', e => {
     if (!e.target.matches('.club-form')) return
     e.preventDefault()
@@ -303,8 +422,8 @@ export function mountClub(root,{club:c,game,teams,onPlay,onChange,view,extras,on
   root.addEventListener('click', async e => {
     const btn = e.target.closest('[data-club]')
     if (!btn) return
-    const [task,index] = btn.dataset.club.split('-')
-    const g = index === undefined ? recent : c.history[Number(index)]
+    const [task,key] = btn.dataset.club.split('-')
+    const g = key === undefined ? recent : displayed.get(key)
     if (!g) return
     if (task === 'play') return onPlay(g.seed,g.match)
     if (task === 'daily') return onPlay(today.seed,today.match)

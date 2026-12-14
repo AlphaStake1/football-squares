@@ -3,7 +3,7 @@ import { EFFECTS, VIP_EFFECTS, current, cleanText, saveCustom, escapeHTML as h, 
 import { icon, options, frameClass, copyText } from './studio-atoms.mjs'
 import { createPractice, readPractice, setClock, selectDown, practicePanel, paintDowns } from './studio-practice.mjs'
 import {
-  SIZE, PENS, INKS, PALETTES, SUBJECTS, STYLES, RECIPES, recipe, artBrief, signatureName,
+  SIZE, PENS, DEVICE_FONTS, INKS, PALETTES, SUBJECTS, STYLES, RECIPES, recipe, artBrief, signatureName,
   contrast, writeSignature, printMotif, readIllustration, compactPreview, downloadPNG, paintBase, paintStroke,
   readClip, paintFlipbook, compactFlipbook, signatureInput, signatureSVG, downloadSVG,
   CLASSICS, FINISHES, printOptions, suggestion, applyFinish, dropFlatBackground
@@ -100,7 +100,61 @@ export function mountMaker(root, { club, toast, gallery, done, initial = 'signat
   let base = ownedArt[0]?.id || ''
   const crop = () => (transforms[kind] ??= defaults())
   const isPen = () => kind === 'signature' || kind === 'color'
-  const signatureArgs = () => [cleanText(name, 34), pen, ...(kind === 'signature' ? INKS[0].slice(1) : [ink, paper, finish, accent])]
+  let deviceFace, fontRequest = 0, fontTimer
+  const signatureArgs = () => [cleanText(name, 34), pen,
+    ...(kind === 'signature' ? [...INKS[0].slice(1), 'plain', INKS[0][1]] : [ink, paper, finish, accent]),
+    deviceFace?.name]
+  function forgetFont() {
+    if (deviceFace) document.fonts.delete(deviceFace.face)
+    deviceFace = null
+  }
+  function showFontState(message = '', error = false, loading = false) {
+    const status = $('[data-font-status]')
+    status.textContent = message
+    status.classList.toggle('st-error', error)
+    $('[data-font-label]').textContent = deviceFace ? 'Device font · ' + deviceFace.name : 'Device fonts · optional'
+    control('font-clear').hidden = !deviceFace
+    control('font-apply').disabled = loading || !DEVICE_FONTS.includes(field('devicefont').value)
+    for (const key of ['save', 'svg', 'download']) control(key).disabled = loading
+  }
+  function cancelFontRequest() {
+    ++fontRequest
+    clearTimeout(fontTimer)
+  }
+  function clearFont(message = '') {
+    cancelFontRequest()
+    forgetFont()
+    field('devicefont').value = ''
+    showFontState(message)
+  }
+  // Only an explicit Apply button press reaches this code. Do not check
+  // fonts while rendering the menu, typing a name or changing the selection.
+  async function applyDeviceFont() {
+    const name = field('devicefont').value
+    if (!DEVICE_FONTS.includes(name)) return
+    cancelFontRequest()
+    const request = fontRequest
+    const fallback = deviceFace?.name || PENS[pen][1]
+    const currentRequest = () => living && isPen() && request === fontRequest
+    const failed = () => {
+      if (!currentRequest()) return
+      cancelFontRequest()
+      field('devicefont').value = deviceFace?.name || ''
+      showFontState(`${name} is unavailable. It may be missing or blocked by your browser. Your signature still uses ${fallback}.`, true)
+    }
+    showFontState('Checking ' + name + ' on this device…', false, true)
+    fontTimer = setTimeout(failed, 4000)
+    try {
+      const face = await new FontFace(name, `local("${name}")`).load()
+      if (!currentRequest()) return
+      clearTimeout(fontTimer)
+      document.fonts.add(face)
+      forgetFont()
+      deviceFace = { name, face }
+    } catch { return failed() }
+    showFontState(`Using ${name} with the ${PENS[pen][0]} style. Choose PNG to preserve this look on another device.`)
+    draw()
+  }
   function defaultTitle() {
     if (isPen()) return name ? name + (kind === 'color' ? ' · Ink' : ' · Signature') : 'My signature'
     if (kind === 'drawing') return 'My drawing'
@@ -130,6 +184,18 @@ export function mountMaker(root, { club, toast, gallery, done, initial = 'signat
         `<button type="button" data-make="pen" data-value="${i}" aria-pressed="${pen === i}" title="${font}"><span aria-hidden="true" style="font-family:'${font}',cursive;transform:rotate(${angle}deg) skewX(${-slant}deg)">Ace</span>${label}</button>`
       ).join('')}</div>
       ${select('morepens', 'Additional handwriting styles', [['', 'Use the selected style above'], ...PENS.slice(9).map(([label, font], i) => [i + 9, label + ' · ' + font])], pen >= 9 ? pen : '')}
+      <details class="st-details st-fonts">
+        <summary data-font-label>${deviceFace ? 'Device font · ' + h(deviceFace.name) : 'Device fonts · optional'}</summary>
+        <div class="st-flow">
+          <p class="st-note">Choose a font you already have. Apply checks only that name on this device. No font list is scanned or shared. Choosing a handwriting style above restores its bundled font.</p>
+          ${select('devicefont', 'Installed font', [['', 'Choose a font name'], ...DEVICE_FONTS.map(name => [name, name])], deviceFace?.name || '')}
+          <div class="st-fields">
+            ${button('font-apply', 'Apply font', 'check', deviceFace ? '' : 'disabled')}
+            ${button('font-clear', 'Use bundled font', 'undo', deviceFace ? '' : 'hidden')}
+          </div>
+          <p class="st-note" role="status" data-font-status></p>
+        </div>
+      </details>
       ${kind !== 'color' ? button('colors', 'Add color', 'paint') : `
         <div class="st-swatches" role="group" aria-label="Ink combinations">${INKS.map(([label, fore, back], i) =>
           `<button type="button" data-make="swatch" aria-label="${label}" title="${label}" data-value="${i}" aria-pressed="${ink === fore && paper === back}" style="background:${back};color:${fore}">Aa</button>`
@@ -285,7 +351,7 @@ export function mountMaker(root, { club, toast, gallery, done, initial = 'signat
     }
     if (selectedSource() === 'owned') loadBase()
     else draw()
-    if (isPen()) document.fonts.ready.then(() => { if (living && isPen()) draw() })
+    if (isPen()) document.fonts?.ready.then(() => { if (living && isPen()) draw() })
     if (focus) focusElement(focus)
   }
 
@@ -293,6 +359,7 @@ export function mountMaker(root, { club, toast, gallery, done, initial = 'signat
   function switchKind(next) {
     if (next === 'house') return gallery()
     if (next === kind) return
+    cancelFontRequest()
     pauseClock()
     if (next !== 'color' && next !== 'signature') guided = false
     kind = next
@@ -512,6 +579,10 @@ export function mountMaker(root, { club, toast, gallery, done, initial = 'signat
     say()
     if (key === 'title') { titles[kind] = value; $('.st-mini-name').textContent = value || 'Untitled marker'; return }
     if (key === 'target') { practice.target = value === '70' ? 70 : 40; return updateClock() }
+    if (key === 'devicefont') {
+      cancelFontRequest()
+      return showFontState()
+    }
     if (key === 'name') name = value
     if (key === 'first' || key === 'initial') {
       first = field('first').value
@@ -521,6 +592,7 @@ export function mountMaker(root, { club, toast, gallery, done, initial = 'signat
     }
     if (key === 'morepens') {
       pen = value ? Number(value) : 0
+      clearFont()
       for (const item of root.querySelectorAll('[data-make="pen"]')) item.setAttribute('aria-pressed', Number(item.dataset.value) === pen)
     }
     if (key === 'finish') finish = value
@@ -636,7 +708,14 @@ export function mountMaker(root, { club, toast, gallery, done, initial = 'signat
       case 'source': case 'bring':
         source = make === 'bring' ? 'upload' : value
         return render(`[data-make="source"][data-value="${source}"]`)
-      case 'pen': pen = Number(value); field('morepens').value = ''; break
+      case 'pen': pen = Number(value); field('morepens').value = ''; clearFont(); break
+      case 'font-apply':
+        if (e.isTrusted) return applyDeviceFont()
+        return
+      case 'font-clear':
+        clearFont('Using ' + PENS[pen][1] + ' again.')
+        field('devicefont').focus({ preventScroll: true })
+        return draw()
       case 'swatch':
         ;[, ink, paper] = INKS[Number(value)]
         field('ink').value = ink
@@ -686,5 +765,12 @@ export function mountMaker(root, { club, toast, gallery, done, initial = 'signat
   on(root, 'input', input)
   on(root, 'change', e => { if (e.target.dataset.key === 'file') selectFile(e.target) })
   render()
-  return () => { living = false; clearInterval(clockTimer); clipTask?.abort(); listeners.abort() }
+  return () => {
+    living = false
+    cancelFontRequest()
+    forgetFont()
+    clearInterval(clockTimer)
+    clipTask?.abort()
+    listeners.abort()
+  }
 }

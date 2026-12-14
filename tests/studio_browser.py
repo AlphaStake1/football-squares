@@ -4,6 +4,7 @@ Run with Python Playwright, optionally setting CHROMIUM_PATH. An isolated origin
 serves only the checked-in game files and the small mount fixture below.
 """
 
+import base64
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -304,6 +305,109 @@ def route_checks(page):
     page.evaluate("mount()")
 
 
+def device_font_checks(owner):
+    """Intercept all FontFace construction before loading the editor.
+
+    Native font loads in this fixture use only a bundled in-memory buffer.
+    No real local() request or device-font enumeration is performed.
+    """
+    page = owner.context.browser.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    fixture = base64.b64encode((ROOT / "fonts" / "caveat.woff2").read_bytes()).decode()
+    page.add_init_script("""(() => {
+      const Native = window.FontFace
+      const bytes = Uint8Array.from(atob("FONT_BYTES"), c => c.charCodeAt(0))
+      window.calls = []
+      window.FontFace = class {
+        constructor(name, source) {
+          calls.push([name, source])
+          this.name = name
+        }
+        async load() {
+          if (this.name === 'Warm Script') await new Promise(resolve => window.release = resolve)
+          else if (this.name !== 'Madelyn') throw Error('Mock unavailable')
+          window.loaded = await new Native(this.name, bytes).load()
+          return loaded
+        }
+      }
+    })()""".replace("FONT_BYTES", fixture))
+    setup(page)
+
+    def exported(kind):
+        with page.expect_download() as item:
+            make(page, kind)
+        return item.value.path().read_bytes()
+
+    def image():
+        url = page.locator(".st-editor-art canvas").evaluate("c => c.toDataURL('image/png')")
+        return base64.b64decode(url.split(",", 1)[1])
+
+    for width in (320, 1280):
+        page.set_viewport_size({"width": width, "height": 845})
+        page.evaluate("calls.length = 0; mount('studio', {start:'onboarding'})")
+        field(page, "first").fill("TestPlayer")
+        page.locator(".st-fonts summary").click()
+        select = field(page, "devicefont")
+        status = page.locator("[data-font-status]")
+        expect(select.locator("option")).to_have_count(13)
+        select.select_option("Black Jack")
+        layout(page, "device font prompt")
+        page.evaluate("document.querySelector('[data-make=font-apply]').click()")
+        assert page.evaluate("calls") == []
+        before = image()
+        original = exported("svg")
+        assert b'font-family="Patrick Hand, cursive"' in original
+        make(page, "font-apply")
+        expect(status).to_contain_text("Black Jack is unavailable")
+        expect(status).to_contain_text("still uses Patrick Hand")
+        assert image() == before and exported("svg") == original
+        select.select_option("Madelyn")
+        assert page.evaluate("calls") == [["Black Jack", 'local("Black Jack")']]
+        if width > 1000:
+            page.locator("[data-make=font-apply]").press("Enter")
+        else:
+            make(page, "font-apply")
+        expect(status).to_contain_text("Using Madelyn")
+        assert page.evaluate("calls[1]") == ["Madelyn", 'local("Madelyn")']
+        chosen = image()
+        assert chosen != before and exported("download") == chosen
+        svg = exported("svg")
+        assert b'font-family="Madelyn, cursive"' in svg
+        select.select_option("Arizona")
+        make(page, "font-apply")
+        expect(status).to_contain_text("still uses Madelyn")
+        assert image() == chosen and exported("svg") == svg
+        make(page, "colors")
+        make(page, "swatch", "2")
+        expect(page.locator("[data-font-label]")).to_contain_text("Madelyn")
+        assert b'font-family="Madelyn, cursive"' in exported("svg")
+        assert exported("download") == image()
+        assert page.evaluate("calls.length") == 3
+        page.locator(".st-fonts summary").click()
+        make(page, "font-clear")
+        assert not page.evaluate("document.fonts.has(loaded)")
+        assert b'font-family="Patrick Hand, cursive"' in exported("svg")
+        select.select_option("Warm Script")
+        make(page, "font-apply")
+        make(page, "type", "drawing")
+        page.evaluate("release()")
+        make(page, "type", "signature")
+        page.evaluate("document.fonts.ready")
+        assert not page.evaluate("document.fonts.has(loaded)")
+        page.locator(".st-fonts summary").click()
+        select.select_option("Madelyn")
+        make(page, "font-apply")
+        expect(status).to_contain_text("Using Madelyn")
+        make(page, "save")
+        expect(page.locator(".st-detail")).to_be_visible()
+        assert not page.evaluate("document.fonts.has(loaded)")
+        assert "Madelyn" not in str(state(page))
+        assert page.evaluate("calls.length") == 5
+        assert not errors, errors
+    page.close()
+
+
 def clip_checks(page):
     # Use an original color swatch loop, never a camera or microphone.
     page.evaluate("""async () => {
@@ -439,7 +543,7 @@ def main():
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         setup(page)
-        for check in [collection_checks, creation_checks, route_checks, clip_checks, locker_checks, quota_checks, responsive_checks]:
+        for check in [collection_checks, creation_checks, route_checks, clip_checks, locker_checks, quota_checks, responsive_checks, device_font_checks]:
             check(page)
             assert not errors, errors
             print(check.__name__, "passed")

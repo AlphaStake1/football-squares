@@ -7,6 +7,7 @@ import { pickLimit } from './engine.mjs';
 import { correctCalls } from './club.mjs';
 import { standings } from './party.mjs';
 import { coachCard } from './coach.mjs';
+import { restoreDuel, duelPanel } from './crew-duel.mjs';
 
 export const teams = [
   ['Seattle','Surge','SEA','#7966eb','Phoenix','Firebirds','PHX','#e65f33'],
@@ -27,7 +28,7 @@ export function scoreboard({game, fixture, activeQuarter, config, regulation}) {
   const selected = last(game,activeQuarter);
   const q = regulation && selected?.regulation ? selected.regulation : selected;
   const overtime = selected?.regulation && !regulation;
-  const block = (team, side) => `<div class="team ${side}">${helmet(team)}
+  const block = (team, side) => `<div class="team ${side}${fixture?' scheduled':''}" style="--letters:${Math.max(1,team.name.length)}">${helmet(team)}
     <div><span>${side}${fixture?'':' · '+team.city}</span><strong>${team.name}</strong></div></div>`;
   const phase = activeQuarter>=0 ? 'Replay '+(overtime?'OT':'Q'+(activeQuarter+1)) :
     selected?.regulation && regulation ? 'End of Q4' :
@@ -38,16 +39,42 @@ export function scoreboard({game, fixture, activeQuarter, config, regulation}) {
       <div class="board-center">
         <div class="status">${phase} <em>·</em> Sim</div>
         <div class="points" aria-live="polite"><span>${q?.home??0}</span><i>–</i><span>${q?.away??0}</span></div>
-        <button class="matchmenu" data-action="matches" title="Change matchup">${fixture?'Week '+fixture.week+(config.tier?' · '+config.tier+' cr':''):'Quick play'} ${icon('down',14)}</button>
+        <button class="matchmenu" data-action="matches" title="Change matchup">${fixture?'Week '+fixture.week+(config.tier?'<span class="match-tier"> · '+config.tier+' cr</span>':''):'Quick play'} ${icon('down',14)}</button>
       </div>
       ${block(away,'away')}
     </section>`;
 }
 
+let largeTiles=false;
+function gridTools(){
+  const tooltip=largeTiles?'Fit all squares':'Enlarge squares';
+  return `<div class="grid-tools"><button class="textbutton" data-action="zoom" aria-label="${tooltip}" title="${tooltip}" aria-pressed="${largeTiles}">
+    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6${largeTiles?'':'M10 7v6'}"/></svg>
+    <span class="zoom-label">${largeTiles?'Fit':'Zoom'}</span></button>
+    <button class="textbutton" data-action="help" aria-label="How to play">${icon('help',16)} <span class="help-label">How to play</span></button></div>`;
+}
+export function zoomBoard(root) {
+  const field=root.querySelector('.field');
+  if(!field)return;
+  largeTiles=!largeTiles;
+  field.classList.toggle('large-grid',largeTiles);
+  const active=field.querySelector('.tile[tabindex="0"]');
+  const tools=field.querySelector('.grid-tools');
+  const focused=document.activeElement===tools.querySelector('[data-action="zoom"]');
+  tools.outerHTML=gridTools();
+  if(focused)field.querySelector('[data-action="zoom"]').focus({preventScroll:true});
+  const tiles=field.querySelector('.tiles');
+  if(largeTiles&&active){
+    const t=active.getBoundingClientRect(), area=tiles.getBoundingClientRect();
+    tiles.scrollTop=t.top-area.top-tiles.clientHeight/2;
+    tiles.scrollLeft=t.left-area.left-tiles.clientWidth/2;
+  }
+}
+
 // The identical physical square and keyboard order is used for quick play,
 // season games, pass-and-play and invite-only boards.
 export function grid({game, home, away, players = [], me=0, cursor=0, focus=null, locked,
-  room=true, markers={}, fill=0, pattern='forward', round='', regulation=false}) {
+  room=true, opponent=null, markers={}, fill=0, pattern='forward', round='', regulation=false}) {
   const picks=game.picks, owned=new Map();
   players.forEach((p,n)=>p.picks.forEach(i=>owned.set(i,n)));
   const table = locked && fill && !room ?
@@ -65,23 +92,25 @@ export function grid({game, home, away, players = [], me=0, cursor=0, focus=null
     if(!x) cells+=`<span class="axis y ${row===y?'target':''}">${game.awayDigits[y]??'?'}</span>`;
     const result=results.filter(p=>p.hits[0].index===i).map(p=>p.period).join(', ');
     const empty = table[i]===null;
+    const versus=locked && opponent?.picks.includes(i);
     const desc=locked?`, home ${game.homeDigits[x]}, away ${game.awayDigits[y]}`:'';
-    const text=`Square ${i+1}${person?', '+esc(person.name):picked?', your pick':empty?', house square':table[i]?.crowd?', simulated crowd':''}${desc}${result?', direct '+result:''}`;
+    const text=`Square ${i+1}${person?', '+esc(person.name):picked?', your pick':empty?', house square':table[i]?.crowd?', simulated crowd':''}${versus?', '+esc(opponent.name)+' pick':''}${desc}${result?', direct '+result:''}`;
     const glyph = !picked && !isOther ? '' : room ? person?.marker : markers[i];
     const mark = glyph ? markerHTML(glyph,0) : '';
     cells+=`<button type="button" class="tile${picked?' picked':''}${winner?' winner':''}${x===col||y===row?' line':''}${result?' past':''}${empty?' unclaimed':''}${mark?' marked':''}"
       ${person?`style="--seat:${seatColors[seat%4]}" data-seat="${seat+1}"`:''}
       ${room?`data-room-square="${i}"`:`data-action="pick" data-id="${i}"`}
       aria-label="${text}" title="${text}" aria-pressed="${picked}" tabindex="${cursor===i?0:-1}">
-      ${mark}${empty?'<img src="media/home-helmet-2.svg" alt="">':''}<span>${label(i)}</span></button>`;
+      ${mark}${versus?'<i class="opponent-pin" aria-hidden="true"></i>':''}${empty?'<img src="media/home-helmet-2.svg" alt="">':''}<span>${label(i)}</span></button>`;
   }
-  return `<section class="surface field">
+  return `<section class="surface field${largeTiles?' large-grid':''}">
     <div class="row fieldhead"><h1>${locked?'Game board':'Pick your squares'}</h1>
-      <button class="textbutton" data-action="help">${icon('help',16)} How to play</button></div>
+      ${gridTools()}</div>
+    <p class="zoom-hint">Scroll the grid to see more squares. Choose Fit to see all 100.</p>
     <div class="fieldbody"><div class="homeaxis">${home.abbr} <span>·</span> Home</div>
     <div class="matrix"><div class="awayaxis">${away.abbr} <span>·</span> Away</div>
     <div class="tiles" role="group" aria-label="100 squares. Use arrow keys to move and Space to select.">${cells}</div></div></div>
-    <div class="legend"><span><i></i>${locked&&fill?'Crowd':locked?'Square':'Open'}</span><span><i></i>${players.length?'Player pick':'Your pick'}</span><span><i></i>${pattern==='forward'?(results.length===5?'Period winner':'Quarter winner'):patterns[pattern]}</span>${table.includes(null)?'<span><i></i>House</span>':''}</div>
+    <div class="legend"><span><i></i>${locked&&fill?'Crowd':locked?'Square':'Open'}</span><span><i></i>${players.length?'Player pick':'Your pick'}</span><span><i></i>${pattern==='forward'?(results.length===5?'Period winner':'Quarter winner'):patterns[pattern]}</span>${locked&&opponent?`<span><i class="opponent-pin"></i>${esc(opponent.name)}</span>`:''}${table.includes(null)?'<span><i></i>House</span>':''}</div>
   </section>`;
 }
 
@@ -125,7 +154,7 @@ function scorecard(party,game) {
 }
 
 function sidebar(state,picks) {
-  const {game,party,fixture,config,award,rival,auto,statement,bonus,earned}=state;
+  const {game,party,fixture,config,award,rival,auto,statement,bonus,earned,duel}=state;
   const picking=game.phase==='picking', final=game.phase==='final', n=picks.length;
   const limit=party?3:pickLimit(game);
   const periods=scoringPeriods(game.quarters);
@@ -144,7 +173,7 @@ function sidebar(state,picks) {
   const controls=picking?`<div class="pick-row"><button class="secondary" data-action="quick" ${n===limit?'disabled':''}>${icon('shuffle')} Quick pick</button>
     <button class="clear" data-action="clear" ${!n?'disabled':''}>Clear</button></div>
     <button class="primary" data-action="lock" ${!n?'disabled':''}>${icon('lock')} ${party&&party.turn+1<party.players.length?'Pass to next player':tier?'Review · '+tier*n+' cr':'Lock in '+(n===1?'pick':'picks')}</button>`:
-    `<button class="primary" data-action="${final?(fixture?'schedule':'matches'):'advance'}">${final?(fixture?'Back to schedule':'Play again'):'Play quarter '+(game.quarters.length+1)} ${icon('next')}</button>
+    `<button class="primary" data-action="${final?(fixture?'schedule':duel?'duels':'matches'):'advance'}">${final?(fixture?'Back to schedule':duel?'Play a guide':'Play again'):'Play quarter '+(game.quarters.length+1)} ${icon('next')}</button>
     <div class="row"><button class="secondary" data-action="share">${icon('share',16)} Challenge</button>
     ${final?'<button class="secondary" data-action="lounge">Lounge</button>':`<button class="secondary" data-action="auto">${auto?'Pause':'Auto play'}</button>`}</div>`;
   const marker=config.next||getEquipped(), current=listMarkers().find(m=>m.id===marker);
@@ -152,7 +181,9 @@ function sidebar(state,picks) {
   return `<aside class="side">
     <section class="surface panel ticket">${summary}
       <div class="row"><h2>${party?esc(party.players[party.turn]?.name||party.players[0].name)+'’s picks':'Your picks'}</h2>
+      ${picking && fixture && !rival && !state.replay?`<button class="textbutton tier-edit" data-action="tiers">Change tier ${icon('down',14)}</button>`:''}
       <span class="count">${n} / ${limit}</span></div>
+      ${state.replay?'<p><b>Free replay</b> · Your first result keeps its rewards.</p>':''}
       ${rival?`<p>Challenge from <strong>${esc(rival.name)}</strong></p>`:''}
       <div class="slots ${limit===10?'five ten':limit===5?'five':''}">${slots}</div>
       <p>${picking?`Choose 1–${limit} squares. Lock in to reveal the digits.`:'Home digit first, then away.'}</p>
@@ -161,12 +192,13 @@ function sidebar(state,picks) {
       <div class="ticket-actions">${controls}</div>
       ${picking&&!party?`<div class="marker-line"><button class="marker-select" data-action="markers">${markerHTML(marker,34)}<span><small>Square marker</small><b>${esc(current?.name||'Choose a marker')}</b></span>${icon('down',16)}</button><button class="textbutton" data-action="studio">${icon('studio')} Studio</button></div>`:''}
     </section>
+    ${duel?duelPanel(duel,game,state.calls):''}
     ${scorecard(party,game)}
     ${coachCard({...state,home,away})}
     ${picking?`<section class="advice"><div><span class="eyebrow">Coach B’s tip</span>
       <p>Match the <b>last digit</b> of both scores. A 17–13 quarter goes to home 7, away 3.</p>
       <button class="textbutton" data-action="learn">Try an example ${icon('next',16)}</button></div><img src="media/b.webp" alt="Coach B"></section>`:feed(state,home,away)}
-    ${picking&&!party&&!rival?`<div class="board-links"><button data-action="party">${icon('user')}Game night</button><button data-action="rooms">${icon('lounge')}Invite room</button></div>`:''}
+    ${picking&&!party&&!rival&&!duel?`<div class="board-links"><button data-action="party">${icon('user')}Game night</button><button data-action="rooms">${icon('lounge')}${state.roomsEnabled?'Invite room':'Host practice'}</button></div>`:''}
     <div class="board-links quiet"><button data-action="verify">${icon('verify')}Verify draw</button><button data-action="active">${icon('board')}My boards</button></div>
   </aside>`;
 }
@@ -177,6 +209,6 @@ export function boardHTML(state) {
   const {home,away}=fixture||teams[game.match];
   const field = grid({game:{...game,picks},home,away,players:party?.players,me:party?.players[party.turn]?party.turn:0,
     cursor, focus:last(game,activeQuarter), room:false, locked:game.phase!=='picking',
-    markers:config.markers, fill:config.tier?config.fill:0, pattern, round:fixture?.round, regulation});
+    opponent:state.duel?restoreDuel(state.duel):null,markers:config.markers, fill:config.tier?config.fill:0, pattern, round:fixture?.round, regulation});
   return scoreboard(state)+`<div class="layout">${field}${sidebar(state,picks)}</div>`;
 }

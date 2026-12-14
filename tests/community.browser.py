@@ -58,6 +58,35 @@ def layout(page):
     expect(page.locator(".cm-feedback")).not_to_be_visible()
 
 
+def final_layout(page, width):
+    page.set_viewport_size({"width": width, "height": 800})
+    page.evaluate("""async () => {
+        scrollTo(0,0)
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    }""")
+    layout(page)
+    score = page.locator(".cm-score").bounding_box()
+    grid = page.locator(".cm-grid").bounding_box()
+    recap = page.locator(".cm-recap").bounding_box()
+    assert score["y"] < 300 and grid["y"] < 430
+    assert 0 <= grid["y"] - score["y"] - score["height"] < 20
+    if width > 900:
+        assert recap["x"] >= grid["x"] + grid["width"]
+        assert page.locator('[data-room-square="99"]').bounding_box()["y"] < 800
+    else:
+        assert recap["y"] >= grid["y"] + grid["height"]
+    for anchor in ("final", "standings", "grid", "score"):
+        act(page, "jump-" + anchor)
+        heading = page.locator(f'[data-cm-heading="{anchor}"]')
+        expect(heading).to_be_focused()
+        y = heading.bounding_box()["y"]
+        assert 0 <= y < 730, (width, anchor, y)
+        if width < 900:
+            nav = page.locator(".cm-jumps").bounding_box()
+            assert y >= nav["y"] + nav["height"] - 1, (width, anchor, y)
+        assert page.url.endswith("#room")
+
+
 def act(page, key):
     page.locator(f'[data-cm="{key}"]').first.click()
     expect(page.locator('.cm-body[aria-busy]')).to_have_count(0)
@@ -82,6 +111,11 @@ def copy_link(page):
 
 def check_bonus(page, rooms=1):
     assert page.evaluate("key => JSON.parse(localStorage.getItem(key))?.cents", BANK) == 500000 + rooms * 1500
+    groups=page.evaluate("""()=>JSON.parse(localStorage.getItem('football-squares.season.2026.v1')).games.filter(g=>g.group)""")
+    assert len(groups)==rooms and all(g["orange"]==5 for g in groups)
+    club=page.evaluate("""()=>JSON.parse(localStorage.getItem('football-squares.club.v1'))""")
+    assert club["boards"]==rooms and club["xp"]>=25*rooms
+    assert not club["history"], "A room cannot be replayed or shared through solo history"
     assert page.evaluate(
         """key => JSON.parse(localStorage.getItem(key)).entries
            .filter(e => e.kind === 'Huddle bonus').length""", BANK
@@ -114,6 +148,7 @@ def season(host, url):
 def play(host, guest, url):
     posted = []
     tone_in_payload = []
+    expected_picks = []
 
     def inspect_payload(req):
         if req.method == "POST" and req.url.endswith("/.netlify/functions/rooms"):
@@ -121,6 +156,8 @@ def play(host, guest, url):
             tone_in_payload.append("tone" in payload or "hype_master" in req.post_data or "zen_mentor" in req.post_data)
             if payload["action"] == "announce":
                 posted.append(payload["value"])
+            if payload["action"] == "pick":
+                expected_picks.append(payload.get("expectedPicks"))
 
     host.on("request", inspect_payload)
     host.goto(url + "#host")
@@ -173,15 +210,23 @@ def play(host, guest, url):
     act(guest, "refresh")
     expect(guest.locator(".cm-banner")).to_contain_text("Ready up")
 
+    guest.locator('[data-action="zoom"]').click()
+    expect(guest.locator('.large-grid .tile')).to_have_count(100)
     guest.locator('[data-room-square="0"]').focus()
     guest.keyboard.press("ArrowRight")
     expect(guest.locator('[data-room-square="1"]')).to_be_focused()
     guest.keyboard.press("Space")
     expect(guest.locator('[data-room-square="1"]')).to_have_attribute("aria-pressed", "true")
     expect(guest.locator('[data-room-square="1"]')).to_be_focused()
+    expect(guest.locator('.large-grid .tile')).to_have_count(100)
+    guest.locator('[data-action="zoom"]').click()
+    expect(guest.locator('.large-grid')).to_have_count(0)
     act(guest, "quick")
     expect(guest.locator(".cm-controls h2")).to_contain_text("5/5")
+    act(guest, "jump-cheer")
+    expect(guest.locator('[data-cm-heading="cheer"]')).to_be_focused()
     act(guest, "cheer-0")
+    act(guest, "jump-score")
     guest.locator('[data-cm="ready"]').focus()
     guest.keyboard.press("Enter")
     expect(guest.locator('[data-cm="unready"]')).to_be_focused()
@@ -191,6 +236,9 @@ def play(host, guest, url):
     expect(guest.locator('[data-cm="unready"]')).to_be_focused()
     act(host, "refresh")
     expect(host.locator(".cm-roster")).to_contain_text("Great pick!")
+    act(host, "jump-host")
+    expect(host.locator('[data-cm-heading="host"]')).to_be_focused()
+    act(host, "jump-score")
     act(host, "quick")
     expect(host.locator(".cm-controls h2")).to_contain_text("10/10")
     act(host, "cheer-1")
@@ -198,22 +246,36 @@ def play(host, guest, url):
     act(host, "lock")
     act(host, "confirm")
     expect(host.locator('[data-cm="advance"]')).to_be_focused()
+    expect(host.locator(".cm-ranks")).to_contain_text("Ranks appear after the first quarter")
+    expect(host.locator(".cm-ranks thead")).not_to_contain_text("Prize")
+    expect(host.locator(".cm-ranks tbody tr")).to_have_count(2)
     for _ in range(4):
         act(host, "advance")
     expect(host.locator(".cm-recap h2")).to_be_focused()
     expect(host.locator(".cm-status")).to_contain_text("Final")
     expect(host.locator("[data-cm-tip]")).to_contain_text("Game in the books")
     assert posted == ["Check the rules", "Ready up"]
+    assert expected_picks[0] == [] and len(expected_picks[-1]) == 10
     assert tone_in_payload and not any(tone_in_payload)
     host.remove_listener("request", inspect_payload)
     act(guest, "refresh")
     for page in (host, guest):
         expect(page.locator(".cm-recap")).to_be_visible()
+        expect(page.locator(".cm-ranks thead")).to_contain_text("Prize")
+        expect(page.locator(".cm-ranks .cm-mine")).to_contain_text("You")
+        page.locator('[data-cm-drawer="periods"] summary').click()
+        expect(page.locator(".cm-statement")).to_contain_text("Q4")
+        page.locator('[data-cm-drawer="periods"] summary').click()
         act(page, "proof")
         expect(page.locator(".cm-modal")).to_contain_text("Draw verified")
         act(page, "dismiss")
         check_bonus(page)
         layout(page)
+
+    for width in (1280, 980, 1250):
+        final_layout(host, width)
+    for width in (768, 390, 320, 360):
+        final_layout(guest, width)
 
     guest.reload()
     guest.locator('[data-cm^="open-"]').first.click()
@@ -303,7 +365,7 @@ def reserved_seats(host, guest, late, url):
         await requestRoom({...seat,action:'join',name:'Player '+n,invite,vip:true},signal)
         if (n===10) break
         const picks = Array.from({length:n===9 ? 7 : 10},(_,i)=>n*10+i)
-        await requestRoom({...seat,action:'pick',picks,ready:true},signal)
+        await requestRoom({...seat,action:'pick',expectedPicks:[],picks,ready:true},signal)
       }
     }""", link)
     # This guest already had the invitation open when the last seat filled.
@@ -343,6 +405,6 @@ if __name__ == "__main__":
             switch_after_final(host, guest)
             reserved_seats(host, guest, player(browser, 390, errors), address)
             assert not errors, errors
-            print("PASS season, keyboard focus, VIP and mobile rooms, two verified draws, bonuses, reserved seats")
+            print("PASS season, room jumps and standings at seven widths, keyboard focus, verified draws, bonuses and reserved seats")
         finally:
             browser.close()

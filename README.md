@@ -8,11 +8,11 @@ Pick a square, reveal the digits, and follow four quarters of simulated football
 
 Run `node tools/local.mjs` with Node 22 or later and open [the game](http://localhost:3000/play/). No account, wallet, or package installation is required. [God Mode](http://localhost:3000/god-mode/) is a separate local dashboard for this device. Use the Netlify preview attached to the pull request to play invite-only games across devices. A preview can change independently of the public game.
 
-1. **Play a board.** Pick up to three squares in Quick play or select a week in Schedule. A scheduled board allows five picks, or ten with a free VIP pass on a credit board. Tap a pick again to release it. Keyboard players can use arrows, Home, End, Space and Enter.
-2. **Read the result.** Lock to reveal a shuffled digit on each row and column. At 17–13, follow home 7 across the top and away 3 down the side. Their intersection wins. Open the game log for reverse and plus-five scoring, or Verify draw for the replay data.
+1. **Play a board.** Pick up to three squares in Quick play or select a week in Schedule. A scheduled board allows five picks, or ten with a free VIP pass on a credit board. Tap a pick again to release it. Keyboard players can use arrows, Home, End, Space and Enter. Zoom enlarges the squares and keeps the axis digits visible. Fit restores the full grid. Use Change tier on a weekly draft to keep your picks when switching credit levels.
+2. **Read the result.** Lock to reveal a shuffled digit on each row and column. At 17–13, follow home 7 across the top and away 3 down the side. Their intersection wins. Open the game log for reverse and plus-five scoring, or Verify draw for the replay data. Try an example walks you through all four scoring patterns. Replays have a separate slot so you can still inspect the first result.
 3. **Build a locker.** Create a marker in Studio. Use your own art, choose from the collection or try a made-up signature. The pick panel can assign a different marker to each square. Original contributions stay in your browser.
-4. **Play with others.** Choose Game night for 2–4 people on one device, Challenge for independent replays, or Lounge → Host a board for a private room with up to 20 participants. Each player picks at least one square and marks Ready. The host locks the board and plays the quarters. Everyone can earn extra practice credits by reacting before the final.
-5. **Keep playing.** Try Field Goal, Route Rush and Score Snap in the Arcade. Season passes simulate a conference with standings, catch-up games and trophy points. Ask opens the illustrated coaching staff. All advice is generated locally from game rules.
+4. **Play with others.** Choose Game night for 2–4 people on one device, Challenge for independent replays, or Lounge → Host a board for a private room with up to 20 participants. Each player picks at least one square and marks Ready. The host locks the board and plays the quarters. Each verified finish earns XP and season progress. Everyone can earn extra practice credits by reacting before the final. Open the final on each device before the host closes the room.
+5. **Keep playing.** Try Field Goal, Route Rush and Score Snap in the Arcade. Season passes simulate a conference with standings, catch-up games and trophy points. Choose More → Beat the crew to play against one of twelve guides. Direct hits decide the match. Quarter predictions break ties if you make at least one call. Ask opens the illustrated coaching staff. All advice is generated locally from game rules.
 
 ## Data and privacy
 
@@ -41,7 +41,7 @@ npm ci --ignore-scripts
 npm run build
 ```
 
-The static Next.js export preserves older navigation links. The release check validates the public artwork hashes and excludes historic unused media from the generated export. Review rights and branding before adding any new public image to `tools/reviewed-art.json`. Netlify runs the room function. GitHub Pages serves only `public/play` and supports offline-style single-device play and shared challenges. The workflow publishes Pages only from `main` after checks pass.
+The static Next.js export preserves older navigation links. The release check validates the public artwork hashes and excludes historic unused media from the generated export. Review rights and branding before adding any new public image to `tools/reviewed-art.json`. Netlify runs the room function. GitHub Pages serves only `public/play` and supports single-device games, challenge links and local host training. It cannot create live rooms. The workflow publishes Pages only from `main` after checks pass.
 
 ## Credits
 

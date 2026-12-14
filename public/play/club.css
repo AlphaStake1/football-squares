@@ -103,3 +103,10 @@
 .club-card{border:1.6px solid var(--ink);box-shadow:var(--shade)}
 .club-heroName h2{overflow-wrap:anywhere}
 .club-root .club-btn:hover{box-shadow:0 2px var(--ink)}
+.crew-stamps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px;margin-top:20px}
+.crew-stamps button{display:flex;align-items:center;text-align:left;gap:10px;border:1px solid var(--club-line);border-radius:12px;padding:10px;background:#f8f4ed}
+.crew-stamps img{width:51px;height:51px;object-fit:contain;background:var(--sky);border:1.5px solid var(--ink);border-radius:50%}
+.crew-stamps small{display:block;font-size:14px;color:var(--club-muted);font-weight:500}
+.crew-stamps svg{margin-left:auto}
+.crew-stamps .beaten{background:#fff1cc;border-color:#b2812c}
+.crew-stamps button:hover,.crew-stamps button:focus-visible{background:#ede9fa;border-color:var(--violet)}
