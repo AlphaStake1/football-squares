@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: 'Football Squares | Game Day',
   description:
-    'Pick up to three squares, play four quarters of simulated football and challenge a friend. Earn XP in the skill arcade for free.',
+    'Play simulated football, build a locker, join a season and host an invite-only room. Free practice with no wagers.',
   icons: { icon: '/play/mark.svg' },
 };
 

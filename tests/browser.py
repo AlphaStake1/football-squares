@@ -121,14 +121,31 @@ def challenge(page, url):
     for number, index in enumerate([65, 68, 45, 14], 1):
         advance.click()
         expect(page.locator(".winner")).to_have_attribute("data-id", str(index))
-        expect(page.locator(".log button")).to_have_count(number)
+        expect(page.locator(".log button")).to_have_count(5 if number == 4 else number)
         if number == 2:
             before = saved(page)
             page.reload()
             expect(advance).to_contain_text("3")
             assert saved(page) == before
     expect(page.locator(".call")).to_contain_text("overtime")
-    expect(page.locator(".summary")).to_contain_text("1 of 4")
+    expect(page.locator(".summary")).to_contain_text("1 of 5 periods won")
+    assert saved(page, CLUB)["periods"] == saved(page, CLUB)["history"][0]["periods"] == 5
+    regulation = page.locator('.log [data-id="3"]')
+    overtime = page.locator('.log [data-id="4"]')
+    expect(regulation).to_contain_text("#75")
+    expect(overtime).to_contain_text("#15")
+    regulation.click()
+    expect(regulation).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".winner")).to_have_attribute("data-id", "74")
+    expect(page.locator(".call")).to_contain_text("regulation")
+    expect(page.locator(".result-heading")).to_contain_text("Q4")
+    expect(page.locator(".co-advisor button")).to_have_attribute("data-question", "Who won Q4?")
+    overtime.click()
+    expect(overtime).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".winner")).to_have_attribute("data-id", "14")
+    expect(page.locator(".result-heading")).to_contain_text("OT")
+    expect(page.locator(".co-advisor button")).to_have_attribute("data-question", "Who won OT?")
+    expect(page.locator(".call")).to_contain_text("overtime")
     expect(page.locator(".summary")).to_contain_text("Captain won 2")
     expect(page.locator(".summary")).to_contain_text("+95 XP")
     # 25 for the board, 40 for one hit and two daily goals worth 15 each.
@@ -161,14 +178,19 @@ def player_and_lounge(page):
     page.keyboard.press("Escape")
     nav(page, "lounge")
     expect(page.locator(".club-match")).to_have_count(1)
+    expect(page.locator(".club-match")).to_contain_text("1 of 5 periods won")
     expect(page.locator(".club-task.club-active")).to_have_count(2)
     layout(page, "lounge")
     page.locator("[data-club=pass]").click()
-    page.locator(".tile").nth(65).click()
+    page.locator(".tile").nth(74).click()
     page.locator("[data-action=lock]").click()
     for _ in range(4):
         page.locator("[data-action=advance]").click()
     expect(page.locator(".summary")).to_contain_text("Replay complete")
+    expect(page.locator(".summary")).to_contain_text("1 of 5 periods won")
+    expect(page.locator('.log [data-id="3"]')).to_contain_text("Hit")
+    expect(page.locator('.log [data-id="4"]')).to_contain_text("Miss")
+    assert saved(page, CLUB)["periods"] == 5
     assert saved(page, CLUB)["xp"] == 95
     nav(page, "lounge")
     page.locator("[data-club=daily]").click()
@@ -243,7 +265,10 @@ def game_night(page):
     game = saved(page)["game"]
     assert game["phase"] == "final"
     for seat in saved(page)["party"]["players"]:
-        count = sum(q["index"] in seat["picks"] for q in game["quarters"])
+        periods = [q["index"] for q in game["quarters"]]
+        if "regulation" in game["quarters"][3]:
+            periods.append(game["quarters"][3]["regulation"]["index"])
+        count = sum(i in seat["picks"] for i in periods)
         expect(page.locator(".seat").filter(has_text=seat["name"])).to_contain_text(f"{count} hit")
     layout(page,"group standings")
     page.locator(".matchmenu").click()

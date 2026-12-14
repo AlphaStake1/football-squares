@@ -1,0 +1,348 @@
+"""Private season-to-room journey. Run python tests/community.browser.py.
+
+Uses two isolated Chromium contexts and an ephemeral, loopback-only room
+server. The invite clipboard is in memory. No public site is contacted.
+"""
+
+import os
+from contextlib import contextmanager
+from pathlib import Path
+from subprocess import PIPE, Popen
+
+from playwright.sync_api import expect, sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SERVER = """
+import { makeServer } from './tools/local.mjs';
+const server = makeServer();
+server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+"""
+BANK = "football-squares.bank.v2"
+
+
+@contextmanager
+def game_server():
+    proc = Popen(
+        ["node", "--input-type=module", "-e", SERVER],
+        cwd=ROOT, stdout=PIPE, text=True,
+    )
+    try:
+        port = int(proc.stdout.readline().strip())
+        yield f"http://127.0.0.1:{port}/play/"
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+        proc.stdout.close()
+
+
+def player(browser, width, errors):
+    ctx = browser.new_context(
+        viewport={"width": width, "height": 860},
+        reduced_motion="reduce", service_workers="block",
+    )
+    page = ctx.new_page()
+    page.set_default_timeout(7000)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script("""
+        Object.defineProperty(navigator, 'clipboard', {
+          value: {writeText: async text => { window.lastCopy = text }}
+        })
+    """)
+    return page
+
+
+def layout(page):
+    page.evaluate("document.fonts.ready")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    expect(page.locator(".cm-feedback")).not_to_be_visible()
+
+
+def act(page, key):
+    page.locator(f'[data-cm="{key}"]').first.click()
+    expect(page.locator('.cm-body[aria-busy]')).to_have_count(0)
+
+
+def select(page, name, value):
+    page.locator(f'[data-cm-field="{name}"]').select_option(str(value))
+
+
+def nickname(page, name):
+    page.locator('[data-cm-field="name"]').fill(name)
+
+
+def copy_link(page):
+    page.evaluate("window.lastCopy = ''")
+    act(page, "invite")
+    act(page, "copy")
+    expect(page.locator('[data-cm-feedback]')).to_contain_text("Copied")
+    act(page, "dismiss")
+    return page.evaluate("window.lastCopy")
+
+
+def check_bonus(page, rooms=1):
+    assert page.evaluate("key => JSON.parse(localStorage.getItem(key))?.cents", BANK) == 500000 + rooms * 1500
+    assert page.evaluate(
+        """key => JSON.parse(localStorage.getItem(key)).entries
+           .filter(e => e.kind === 'Huddle bonus').length""", BANK
+    ) == rooms
+
+
+def season(host, url):
+    host.goto(url + "#schedule")
+    host.locator('.sn-weeks [data-sn="week-1"]').click()
+    expect(host.locator(".sn-ticket")).to_have_count(3)
+    host.locator('[data-sn="favorite"]').click()
+    host.locator('[data-sn-field="favorite"]').select_option("DAL")
+    host.locator('[data-sn="save-favorite"]').click()
+    host.locator('[data-sn="quick"]').click()
+    layout(host)
+    host.goto(url + "#season")
+    host.locator('[data-sn="format-full"]').click()
+    host.locator('[data-sn="conf-3"]').click()
+    host.locator('[data-sn-field="joined"]').select_option("10")
+    host.locator('[data-sn="review-pass"]').click()
+    host.locator('[data-sn="enroll"]').click()
+    host.locator('[data-sn-field="advance"]').select_option("22")
+    host.locator('[data-sn="advance"]').click()
+    host.locator(".sn-game-line").first.click()
+    expect(host.locator(".sn-dial")).to_contain_text("Green")
+    host.keyboard.press("Escape")
+    layout(host)
+
+
+def play(host, guest, url):
+    posted = []
+    tone_in_payload = []
+
+    def inspect_payload(req):
+        if req.method == "POST" and req.url.endswith("/.netlify/functions/rooms"):
+            payload = req.post_data_json
+            tone_in_payload.append("tone" in payload or "hype_master" in req.post_data or "zen_mentor" in req.post_data)
+            if payload["action"] == "announce":
+                posted.append(payload["value"])
+
+    host.on("request", inspect_payload)
+    host.goto(url + "#host")
+    act(host, "tab-settings")
+    select(host, "pref-tone", "off")
+    expect(host.locator("[data-cm-tip]")).to_contain_text("tips are off")
+    select(host, "pref-tone", "zen_mentor")
+    select(host, "coach-example", "half")
+    expect(host.locator("[data-cm-tip]")).to_contain_text("Pause at halftime")
+    act(host, "save-prefs")
+    act(host, "tab-create")
+    nickname(host, "Trail")
+    select(host, "week", 2)
+    select(host, "tier", 1000)
+    select(host, "cap", 10)
+    layout(host)
+    act(host, "create")
+    expect(host.locator(".cm-room")).to_be_visible()
+    host.locator('[data-cm-drawer="coach"] summary').click()
+    expect(host.locator('[data-cm-field="room-tone"]')).to_have_value("zen_mentor")
+    select(host, "room-tone", "hype_master")
+    expect(host.locator("[data-cm-tip]")).to_contain_text("rally the crew")
+    act(host, "use-notice")
+    expect(host.locator('[data-cm-field="notice"]')).to_have_value("Check the rules")
+    expect(host.locator(".cm-banner")).to_contain_text("Pick your squares")
+    assert not posted
+    act(host, "announce")
+    assert posted == ["Check the rules"]
+    link = copy_link(host)
+    assert link.startswith(url + "#room=")
+    guest.goto(link)
+    expect(guest.locator('[data-cm="join"]')).to_be_visible()
+    assert guest.url == url + "#room"
+    expect(guest.locator(".cm-body")).to_contain_text("10,000")
+    layout(guest)
+    nickname(guest, "Scout")
+    act(guest, "join")
+    expect(guest.locator(".cm-room")).to_be_visible()
+    expect(guest.locator("[data-cm-tip]")).to_have_count(0)
+    expect(guest.locator(".cm-banner")).to_contain_text("Check the rules")
+    for page in (host, guest):
+        assert not page.evaluate("t => JSON.stringify(localStorage).includes(t)", link.split(".")[-1])
+        expect(page.locator("[data-room-square]")).to_have_count(100)
+
+    act(host, "refresh")
+    expect(host.locator(".cm-roster")).to_contain_text("Scout")
+    expect(host.locator("[data-cm-tip]")).to_contain_text("First picks")
+    select(host, "notice", "Ready up")
+    act(host, "announce")
+    act(guest, "refresh")
+    expect(guest.locator(".cm-banner")).to_contain_text("Ready up")
+
+    guest.locator('[data-room-square="0"]').focus()
+    guest.keyboard.press("ArrowRight")
+    expect(guest.locator('[data-room-square="1"]')).to_be_focused()
+    guest.keyboard.press("Space")
+    expect(guest.locator('[data-room-square="1"]')).to_have_attribute("aria-pressed", "true")
+    expect(guest.locator('[data-room-square="1"]')).to_be_focused()
+    act(guest, "quick")
+    expect(guest.locator(".cm-controls h2")).to_contain_text("5/5")
+    act(guest, "cheer-0")
+    guest.locator('[data-cm="ready"]').focus()
+    guest.keyboard.press("Enter")
+    expect(guest.locator('[data-cm="unready"]')).to_be_focused()
+    guest.keyboard.press("Enter")
+    expect(guest.locator('[data-cm="ready"]')).to_be_focused()
+    guest.keyboard.press("Enter")
+    expect(guest.locator('[data-cm="unready"]')).to_be_focused()
+    act(host, "refresh")
+    expect(host.locator(".cm-roster")).to_contain_text("Great pick!")
+    act(host, "quick")
+    expect(host.locator(".cm-controls h2")).to_contain_text("10/10")
+    act(host, "cheer-1")
+    act(host, "ready")
+    act(host, "lock")
+    act(host, "confirm")
+    expect(host.locator('[data-cm="advance"]')).to_be_focused()
+    for _ in range(4):
+        act(host, "advance")
+    expect(host.locator(".cm-recap h2")).to_be_focused()
+    expect(host.locator(".cm-status")).to_contain_text("Final")
+    expect(host.locator("[data-cm-tip]")).to_contain_text("Game in the books")
+    assert posted == ["Check the rules", "Ready up"]
+    assert tone_in_payload and not any(tone_in_payload)
+    host.remove_listener("request", inspect_payload)
+    act(guest, "refresh")
+    for page in (host, guest):
+        expect(page.locator(".cm-recap")).to_be_visible()
+        act(page, "proof")
+        expect(page.locator(".cm-modal")).to_contain_text("Draw verified")
+        act(page, "dismiss")
+        check_bonus(page)
+        layout(page)
+
+    guest.reload()
+    guest.locator('[data-cm^="open-"]').first.click()
+    expect(guest.locator(".cm-recap")).to_be_visible()
+    check_bonus(guest)
+    act(host, "close")
+    act(host, "confirm")
+    act(guest, "refresh")
+    expect(guest.locator(".cm-body")).to_contain_text("Room unavailable")
+    act(host, "tab-analytics")
+    expect(host.locator(".cm-stats")).to_contain_text("Boards finished1")
+    act(host, "tab-training")
+    for i, correct in enumerate([1, 0, 1]):
+        host.locator(f'[data-cm-field="quiz-{i}"]').nth(correct).check()
+    act(host, "grade")
+    expect(host.locator(".cm-earned")).to_be_visible()
+
+
+def switch_after_final(host, guest):
+    # The guest stays mounted after the first room closes. Pasting a new
+    # invitation must verify the second draw and transfer its own bonus.
+    act(host, "tab-create")
+    nickname(host, "Trail")
+    act(host, "create")
+    link = copy_link(host)
+    act(guest, "paste")
+    guest.locator("[data-cm-invite]").fill(link)
+    act(guest, "preview")
+    nickname(guest, "Scout")
+    act(guest, "join")
+    expect(guest.locator('[data-room-square="0"]')).to_have_attribute("tabindex", "0")
+    for page in (guest, host):
+        act(page, "refresh")
+        act(page, "quick")
+        act(page, "cheer-0")
+        act(page, "ready")
+    act(host, "lock")
+    act(host, "confirm")
+    for _ in range(4):
+        act(host, "advance")
+    act(guest, "refresh")
+    for page in (guest, host):
+        expect(page.locator(".cm-recap")).to_contain_text("The draw verified")
+        check_bonus(page, 2)
+    act(guest, "leave")
+    act(guest, "confirm")
+    act(host, "close")
+    act(host, "confirm")
+    act(host, "tab-analytics")
+    expect(host.locator(".cm-stats")).to_contain_text("Boards finished2")
+
+
+def reserved_seats(host, guest, late, url):
+    act(host, "tab-create")
+    nickname(host, "Trail")
+    select(host, "cap", 10)
+    act(host, "create")
+    link = copy_link(host)
+    guest.goto(link)
+    nickname(guest, "Scout")
+    act(guest, "join")
+    # Renewed invitations work even when a removed guest was away and the
+    # original seat is still present in the browser.
+    guest.goto(url + "#host")
+    act(host, "refresh")
+    act(host, "remove-1")
+    act(host, "confirm")
+    link = copy_link(host)
+    guest.goto(link)
+    nickname(guest, "Scout")
+    act(guest, "join")
+    late.goto(link)
+    nickname(late, "Scout")
+    act(late, "join")
+    expect(late.locator(".cm-feedback")).to_contain_text("nickname is taken")
+    expect(late.locator('[data-cm-field="name"]')).to_be_focused()
+    nickname(late, "River")
+    # Build a legitimate full board on the ephemeral server without running
+    # eleven additional browsers. 97 picked and three still choosing.
+    host.evaluate("""async link => {
+      const {parseInvite,requestRoom} = await import('./community-data.mjs')
+      const {randomHex} = await import('./proof.mjs')
+      const {id,key,invite} = parseInvite(new URL(link).hash)
+      const signal = new AbortController().signal
+      for (let n=0; n<11; n++) {
+        const seat = {id,key,secret:randomHex(32)}
+        await requestRoom({...seat,action:'join',name:'Player '+n,invite,vip:true},signal)
+        if (n===10) break
+        const picks = Array.from({length:n===9 ? 7 : 10},(_,i)=>n*10+i)
+        await requestRoom({...seat,action:'pick',picks,ready:true},signal)
+      }
+    }""", link)
+    # This guest already had the invitation open when the last seat filled.
+    act(late, "join")
+    expect(late.locator(".cm-body")).to_contain_text("Room full")
+    act(late, "retry")
+    expect(late.locator(".cm-body")).to_contain_text("Room full")
+    expect(late.locator('[data-cm="join"]')).to_have_count(0)
+    for page in (host, guest):
+        act(page, "refresh")
+        act(page, "quick")
+        expect(page.locator(".cm-controls h2")).to_contain_text("1/1")
+        expect(page.locator('[data-cm="quick"]')).to_be_disabled()
+        expect(page.locator('[data-cm="ready"]')).to_be_focused()
+        layout(page)
+    act(guest, "leave")
+    act(guest, "confirm")
+    act(late, "retry")
+    expect(late.locator(".cm-body")).to_contain_text("1 seat open")
+    nickname(late, "River")
+    act(late, "join")
+    act(late, "quick")
+    expect(late.locator(".cm-controls h2")).to_contain_text("1/1")
+    act(host, "close")
+    act(host, "confirm")
+
+
+if __name__ == "__main__":
+    with game_server() as address, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)
+        errors = []
+        try:
+            host = player(browser, 1250, errors)
+            guest = player(browser, 360, errors)
+            season(host, address)
+            play(host, guest, address)
+            switch_after_final(host, guest)
+            reserved_seats(host, guest, player(browser, 390, errors), address)
+            assert not errors, errors
+            print("PASS season, keyboard focus, VIP and mobile rooms, two verified draws, bonuses, reserved seats")
+        finally:
+            browser.close()

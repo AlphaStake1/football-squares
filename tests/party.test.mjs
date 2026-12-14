@@ -55,3 +55,10 @@ test('repeated quarter winners count each time and ties retain seat order', () =
   const table = standings(party,[9,4,15,15].map(index=>({index})))
   assert.deepEqual(table.map(p=>[p.seat,p.hits]),[[2,2],[0,1],[1,1]])
 })
+
+test('game-night standings include the end of regulation and overtime separately', () => {
+  let party = createParty(['Home','Away','Guest'])
+  for (const i of [74,14,68]) party = partyNext(partyToggle(party,i))
+  const periods = [{index:65},{index:68},{index:45},{index:14,regulation:{index:74}}]
+  assert.deepEqual(standings(party,periods).map(p=>[p.seat,p.hits]),[[0,1],[1,1],[2,1]])
+})

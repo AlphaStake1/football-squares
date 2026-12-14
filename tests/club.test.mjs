@@ -1,6 +1,9 @@
 import {beforeEach, afterEach, test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createGame, lock, advance, quickPick} from '../public/play/engine.mjs'
+import {createGame, lock, advance, quickPick, toggle} from '../public/play/engine.mjs'
+import {periodResults, scoringPeriods} from '../public/play/scoring.mjs'
+import {fixturesForWeek, simulate} from '../public/play/season-fixtures.mjs'
+import {settle, terms} from '../public/play/pool.mjs'
 let loadClub, saveClub, recordGame, recordArcade, shareGame, readChallenge
 let version = 0
 const now = Date.now
@@ -32,7 +35,7 @@ test('quarter wins, daily bonuses, history and replay limits survive reload', as
   const c = loadClub()
   const g = play(123)
   assert.equal(recordGame(c, createGame(123)), 0)
-  assert.equal(recordGame(c, g), 55 + 40*g.quarters.filter(q=>q.hit).length)
+  assert.equal(recordGame(c, g), 55 + 40*scoringPeriods(g.quarters).filter(q=>g.picks.includes(q.index)).length)
   assert.equal(c.streak, 1)
   assert.equal(c.boards, 1)
   assert.equal(recordGame(c, g), 0)
@@ -90,7 +93,7 @@ test('portable challenge with Unicode nickname and no unrelated URL state', asyn
   assert.deepEqual(readChallenge(),{seed:g.seed,match:g.match,name:c.name,picks:g.picks})
   const rival = {...readChallenge(),picks:[g.quarters[0].index]}
   recordGame(c,g,rival)
-  assert.equal(c.duel.host,g.quarters.filter(q=>q.index===rival.picks[0]).length)
+  assert.equal(c.duel.host,scoringPeriods(g.quarters).filter(q=>q.index===rival.picks[0]).length)
   assert.equal(c.duel.guest,c.hits)
 })
 
@@ -164,8 +167,93 @@ test('quarter calls use incremental points and reward only a fresh board', async
   assert.equal(correctCalls(quarters,calls),4)
   assert.equal(correctCalls(quarters,['tie','home','away',null]),0)
   assert.equal(correctCalls(quarters),0)
-  const hits=quarters.filter(q=>game.picks.includes(q.index)).length
+  const hits=scoringPeriods(quarters).filter(q=>game.picks.includes(q.index)).length
   const result={...game,quarters}
   assert.equal(recordGame(c,result,null,calls),25+hits*40+30+40)
   assert.equal(recordGame(c,result,null,calls),0)
+})
+
+test('a Q4 tie counts separately from OT in awards, progression, challenges and replays', async () => {
+  const c = loadClub()
+  let game = lock(toggle(createGame(22),74))
+  for (let n=0; n<4; n++) game = advance(game)
+  assert.deepEqual(scoringPeriods(game.quarters).map(q=>q.index),[65,68,45,74,14])
+  const account = settle(game,terms(5),[{picks:game.picks,vip:false}],100)
+  assert.equal(account.totals[0],10688)
+  assert.equal(recordGame(c,game,{seed:22,match:0,name:'Visitors',picks:[74,14]}),25+40+15)
+  assert.equal(c.periods,5)
+  assert.equal(c.hits,1)
+  assert.equal(c.history[0].periods,5)
+  assert.equal(c.history[0].hits,1)
+  assert.deepEqual(c.duel,{name:'Visitors',guest:1,host:2,periods:5})
+  await init()
+  assert.deepEqual(loadClub(),c)
+  const replay = {...game,picks:[14,74]}
+  assert.equal(recordGame(c,replay),0)
+  assert.equal(c.duel.guest,2)
+  assert.equal(c.duel.host,1)
+  assert.equal(c.periods,5)
+  assert.equal(c.hits,1)
+})
+
+test('five-hit weekly history and duels survive reload, with only four predictions', async () => {
+  const {correctCalls} = await import('../public/play/club.mjs')
+  const c = loadClub()
+  const f = Array.from({length:18},(_,n)=>fixturesForWeek(n+1)).flat().find(f=>{
+    const periods = periodResults(simulate(f))
+    return new Set(periods.map(q=>q.hits[0].index)).size===5
+  })
+  assert.ok(f)
+  const picks = periodResults(simulate(f)).map(q=>q.hits[0].index)
+  let game = lock(picks.reduce(toggle,createGame(f.seed,f.match,5)))
+  for(let i=0; i<4; i++) game = advance(game)
+  const calls = game.quarters.map(({home,away},i,q)=>{
+    const lead = home-away-(q[i-1]?.home || 0)+(q[i-1]?.away || 0)
+    return lead>0 ? 'home' : lead<0 ? 'away' : 'tie'
+  })
+  assert.equal(correctCalls(game.quarters,[...calls,'home']),4)
+  game = {...game,fixture:f.id}
+  const rival = {seed:f.seed,match:f.match,fixture:f.id,picks,limit:5,name:'Five'}
+  assert.equal(recordGame(c,game,rival,calls),295)
+  await init()
+  const saved = loadClub()
+  assert.equal(saved.history[0].hits,5)
+  assert.equal(saved.history[0].periods,5)
+  assert.equal(saved.duel.guest,5)
+  assert.equal(saved.duel.host,5)
+  assert.equal(saved.periods,5)
+  assert.equal(recordGame(saved,game,rival,calls),0)
+  assert.equal(saved.xp,295)
+})
+
+test('older four-quarter records preserve XP and history, and count only new overtime periods', async () => {
+  const legacy = {boards:7,hits:4,xp:833,seen:['22:0'],history:[
+    {seed:22,match:0,picks:[74],home:19,away:16,hits:0,day:15},
+  ],duel:{name:'Old team',host:4,guest:0}}
+  localStorage.setItem('x',JSON.stringify(legacy))
+  const c = loadClub()
+  assert.equal(c.periods,28)
+  assert.equal(c.history[0].periods,4)
+  assert.equal(c.duel.periods,4)
+  assert.equal(recordGame(c,play(22)),0)
+  assert.equal(c.xp,833)
+  assert.equal(c.duel.host,1)
+  assert.equal(c.history[0].hits,0)
+  assert.equal(c.duel.periods,5)
+  const game = play(17)
+  recordGame(c,game)
+  await init()
+  assert.equal(loadClub().periods,28+periodResults(game).length)
+  assert.equal(loadClub().history[1].periods,4)
+})
+
+test('malformed overtime data does not inflate a record', () => {
+  const c = loadClub()
+  const game = play(22)
+  game.quarters[3].regulation.index = 100
+  assert.equal(recordGame(c,game),0)
+  game.quarters[3].regulation.index = 74
+  game.quarters[0].regulation = game.quarters[3].regulation
+  assert.equal(recordGame(c,game),0)
+  assert.equal(c.boards,0)
 })

@@ -17,8 +17,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run game and persistence tests
-        run: node --test tests/*.test.mjs
+      - name: Verify reviewed game assets and run game tests
+        run: |
+          node --version
+          node tools/verify-release.mjs
+          node --test tests/*.test.mjs
       - name: Run desktop and mobile browser tests
         run: |
           python3 -m venv "$RUNNER_TEMP/qa"
@@ -26,6 +29,14 @@ jobs:
           python -m pip install 'playwright==1.55.0'
           python -m playwright install --only-shell chromium
           python tests/browser.py
+          python tests/arcade-browser.py
+          python tests/coach-browser.py
+          python tests/community.browser.py
+          python tests/operator_browser.py
+          python tests/restoration_browser.py
+          python tests/studio_browser.py
+          python tests/studio_integration.py
+          python tests/support-browser.py
       - name: Package the game only
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

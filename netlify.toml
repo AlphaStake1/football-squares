@@ -1,0 +1,45 @@
+[build]
+  command = "npm run build"
+  publish = "out"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+
+[functions]
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/play/*"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "SAMEORIGIN"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(self), payment=()"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+
+# Legacy person/board identifiers are intentionally not forwarded into the game.
+[[redirects]]
+  from = "/locker/:name"
+  to = "/play/?legacy=locker"
+  status = 302
+
+[[redirects]]
+  from = "/verify/:board"
+  to = "/play/?legacy=verify"
+  status = 302
+
+[[redirects]]
+  from = "/season-pass/leaderboard/:id"
+  to = "/play/?legacy=season"
+  status = 302
+
+[[redirects]]
+  from = "/cbl/:club/settings"
+  to = "/play/?legacy=host"
+  status = 302
+
+[[redirects]]
+  from = "/cbl/:club"
+  to = "/play/?legacy=host"
+  status = 302

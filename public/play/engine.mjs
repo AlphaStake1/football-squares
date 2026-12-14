@@ -1,6 +1,8 @@
 // Free-play simulation. A challenge's seed and matchup determine the whole game.
 // Keep independent streams so selecting a square can never alter a score or draw.
-const MAX_PICKS = 3;
+// A quick challenge keeps its original three picks. Scheduled and hosted
+// five- or ten-square boards opt in at creation so old challenge links replay exactly.
+export function pickLimit(game) { return game?.limit === 10 ? 10 : game?.limit === 5 ? 5 : 3; }
 const MATCHUPS = [
   { touchdown: 0.20, fieldGoal: 0.15 },
   { touchdown: 0.24, fieldGoal: 0.12 },
@@ -28,8 +30,9 @@ function shuffle(size, random) {
   return values;
 }
 
-export function createGame(seed, match = 0) {
+export function createGame(seed, match = 0, limit = 3) {
   return {
+    ...(limit === 5 || limit === 10 ? { limit } : {}),
     seed: seed >>> 0,
     match: Number.isInteger(match) && match >= 0 && match < MATCHUPS.length ? match : 0,
     picks: [],
@@ -48,18 +51,18 @@ export function toggle(game, index) {
   if (game.picks.includes(index)) {
     return { ...game, picks: game.picks.filter(pick => pick !== index) };
   }
-  if (game.picks.length >= MAX_PICKS) return game;
+  if (game.picks.length >= pickLimit(game)) return game;
   return { ...game, picks: [...game.picks, index] };
 }
 
 export function quickPick(game) {
-  if (game.phase !== 'picking' || game.picks.length >= MAX_PICKS) return game;
+  if (game.phase !== 'picking' || game.picks.length >= pickLimit(game)) return game;
   const pool = shuffle(100, randomFor(game, 1)).filter(i => !game.picks.includes(i));
-  return { ...game, picks: [...game.picks, ...pool.slice(0, MAX_PICKS - game.picks.length)] };
+  return { ...game, picks: [...game.picks, ...pool.slice(0, pickLimit(game) - game.picks.length)] };
 }
 
 export function lock(game) {
-  if (game.phase !== 'picking' || !game.picks.length || game.picks.length > MAX_PICKS) {
+  if (game.phase !== 'picking' || !game.picks.length || game.picks.length > pickLimit(game)) {
     return game;
   }
   return {
@@ -124,7 +127,10 @@ function simulateQuarter(game) {
   }
 
   // The fourth result includes overtime, with one decisive score after a tie.
+  let regulation;
   if (period === 4 && scores.home === scores.away) {
+    regulation = { ...scores, index: game.awayDigits.indexOf(scores.away % 10) * 10 +
+      game.homeDigits.indexOf(scores.home % 10) };
     const team = random() < 0.5 ? 'home' : 'away';
     const kick = random() < 0.55;
     scores[team] += kick ? 3 : 6;
@@ -135,6 +141,7 @@ function simulateQuarter(game) {
   }
   return {
     ...scores,
+    ...(regulation ? { regulation } : {}),
     headline: headline ?? 'Defenses hold firm',
     detail: lastPlay ?? 'Both defenses force stops. The score stays put this quarter.',
   };
@@ -160,10 +167,10 @@ export function restoreGame(obj) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj) ||
       !Number.isInteger(obj.seed) || obj.seed < 0 || obj.seed > 0xffffffff ||
       !Number.isInteger(obj.match) || obj.match < 0 || obj.match >= MATCHUPS.length ||
-      !Array.isArray(obj.picks) || obj.picks.length > MAX_PICKS ||
+      !Array.isArray(obj.picks) || obj.picks.length > pickLimit(obj) ||
       !Array.isArray(obj.quarters) || obj.quarters.length > 4) return null;
 
-  let game = createGame(obj.seed, obj.match);
+  let game = createGame(obj.seed, obj.match, pickLimit(obj));
   for (const index of obj.picks) {
     if (!isSquare(index) || game.picks.includes(index)) return null;
     game = toggle(game, index);
@@ -177,7 +184,11 @@ export function restoreGame(obj) {
         Array.isArray(stored)) return null;
     game = advance(game);
     const actual = game.quarters.at(-1);
-    if (Object.keys(actual).some(key => actual[key] !== stored[key])) return null;
+    // Earlier saves only included the final OT score. Rebuild regulation on
+    // replay. If supplied, every field must agree with the replay.
+    if (Object.keys(actual).some(key => key !== 'regulation' && actual[key] !== stored[key])) return null;
+    if ('regulation' in stored && (!actual.regulation || !stored.regulation ||
+        ['home', 'away', 'index'].some(key => actual.regulation[key] !== stored.regulation[key]))) return null;
   }
   return game.phase === obj.phase ? game : null;
 }

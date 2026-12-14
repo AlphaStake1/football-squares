@@ -1,0 +1,561 @@
+import { fmt, estimate, tiers } from './pool.mjs'
+import { announcements, reactions, colors, boosts } from './room-options.mjs'
+import { alerts, goals, groups, stages, preview, balance, roomSummary, hostStats, allowance, seatCap, personalCap, openSeats, maxFill } from './community-data.mjs'
+import { fixturesForWeek, getFixture, rounds } from './season-fixtures.mjs'
+import { markerHTML } from './studio-atoms.mjs'
+import { publicMarker } from './studio-store.mjs'
+import { hostStyles, hostTip, playExamples, roomStage } from './community-coach.mjs'
+
+export const escape = value => String(value ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')
+const btn = (action, text, cls = '', extra = '') =>
+  `<button type="button" class="cm-btn ${cls}" data-cm="${action}" ${extra}>${text}</button>`
+const press = state => `aria-pressed="${Boolean(state)}"`
+const disabled = state => state ? 'disabled' : ''
+const join = array => array.join('')
+const options = (items, value) => join(items.map(i => {
+  const [key,label] = Array.isArray(i) ? i : [i,i]
+  return `<option value="${escape(key)}" ${key === value ? 'selected' : ''}>${escape(label)}</option>`
+}))
+const field = (key, label, opts, value, extra = '') => `<label class="cm-field">
+  <span>${label}</span><select data-cm-field="${key}" ${extra}>${options(opts,value)}</select></label>`
+const toggle = (key, label, checked) => `<label class="cm-toggle">
+  <input type="checkbox" data-cm-field="${key}" ${checked ? 'checked' : ''}>${label}</label>`
+const input = (key, label, value, length, placeholder = '') => `<label class="cm-field">
+  <span>${label}</span><input type="text" spellcheck="false" data-cm-field="${key}"
+  autocomplete="off" maxlength="${length}" value="${escape(value)}" placeholder="${placeholder}"></label>`
+const info = (topic, text) => btn('info-' + topic, 'i', 'cm-info', `aria-label="${text}" title="${text}"`)
+const economics = (text, amount) => `<div class="cm-item"><span>${text}</span><strong>${amount}</strong></div>`
+const timeLabel = ms => new Date(ms).toLocaleString('en-US', {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+export const countdown = expiry => {
+  const seconds = Math.max(0, Math.ceil((expiry-Date.now())/1000))
+  if (!seconds) return 'Expired'
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(x => String(x).padStart(2, '0')).join(':') + ' left'
+}
+const expiry = time => `<span title="Expires ${timeLabel(time)}" data-cm-time="${time}">${countdown(time)}</span>`
+const roomPalette = ['#5545b8', '#a84026', '#185e7b', '#80530e']
+const roomColor = name => roomPalette[colors.indexOf(name)] || roomPalette[0]
+const matchup = pair => pair.away.name + ' at ' + pair.home.name
+const roomPair = (ctx, room) => getFixture(room.fixture) || ctx.teams[room.match]
+const caps = Array.from({length:10},(_,i)=>i+1)
+const tierOptions = tiers.map(tier => [tier, tier.toLocaleString('en-US') + ' per square'])
+const selection = n => n === 1 ? '1 square' : n + ' squares'
+const vacancy = n => n === 1 ? '1 seat open' : n + ' seats open'
+const square = i => String(i+1).padStart(2, '0')
+const passText = 'VIP-only rooms require a free season pass for every player.'
+const policies = `<p class="cm-note">Practice only. Use a nickname and keep personal details out of room titles.
+  Players see nicknames, public markers, picks and reactions. Links grant admission before kickoff.
+  Rooms expire after 24 hours. Hosts can close them sooner.</p>`
+
+function who(ctx) {
+  const { name, marker, showMarker } = ctx.form
+  return `${input('name','Your nickname',name,16,'Up to 16 characters')}
+    ${marker ? `<div class="cm-mark">${markerHTML(marker,34)}${toggle('showMarker','Show my public marker',showMarker)}</div>` :
+    '<p class="cm-note">Private art stays on this device. Your squares will use numbers.</p>'}`
+}
+const sheet = (r, split) => `<div class="cm-meter" aria-hidden="true">
+  <span style="flex:${r.players}"></span><span style="flex:${r.host}"></span><span style="flex:${r.house}"></span>
+  ${r.reserved ? `<span style="flex:${r.reserved}"></span>` : ''}</div>
+  ${economics('Player pool · ' + r.players + '%', fmt(split.playerPool))}
+  ${economics('Host · ' + r.host + '%', fmt(split.host))}
+  ${economics('House · ' + r.house + '%', fmt(split.house))}
+  ${r.reserved ? economics('VIP reserve · ' + r.reserved + '%', fmt(split.reserved)) : ''}
+  ${r.vip && !r.reserved ? '<p class="cm-note">VIP direct hits add 3% of that prize from the house share.</p>' : ''}`
+
+function projected(ctx) {
+  const { form } = ctx
+  const split = preview(form)
+  return `<div class="cm-sticker" style="--room:${roomColor(form.color)}">
+      <span class="cm-kicker">Projected room pool</span><strong>${fmt(split.gross)}</strong>
+      <span>Practice credits · ${split.real} player + ${split.crowd} simulated squares</span></div>
+    ${sheet(split.rules,split)}
+    <div class="cm-pair">
+      ${field('count','Players',Array.from({length:19},(_,i)=>i+2),form.count)}
+      ${field('real','Player squares',Array.from({length:maxFill(form)-form.count+1},(_,i)=>i+form.count),form.real)}
+    </div>
+    ${form.cap > 5 && !split.rules.vipOnly ? field('vipCount','VIP seats in example',
+      Array.from({length:form.count+1},(_,i)=>i),form.vipCount) : ''}
+    ${toggle('allCheered','Everyone cheers',form.allCheered)}
+    ${economics('Extra per player', '+' + fmt(split.bonus) + ' credits')}
+    <p class="cm-note">${split.ready ? 'This example meets the 97-square minimum.' : 'Below 97. Add player squares or a simulated crowd.'}
+      Estimates change with participation. No game credits have a cash value.</p>`
+}
+
+const weekOptions = [[0,'Quick matchups'], ...Array.from({length:18},(_,i)=>[i+1,'Week '+(i+1)]),
+  ...rounds.map(r=>[r.week,r.name+' · Simulated'])]
+export function setup(ctx) {
+  const { form, vip, enabled } = ctx
+  const pairs = form.week ? fixturesForWeek(form.week) : ctx.teams
+  const menu = pairs.map((pair,i)=>[form.week ? pair.id : i, matchup(pair)])
+  const premium = form.tier >= 50
+  const impossible = form.boost === boosts[2] && form.cap < 5
+  const showUpgrade = premium && form.vipOnly && !vip
+  return `<div class="cm-cols">
+    <section class="cm-panel">
+      <div class="cm-line"><h2>Set up a board</h2>${info('host','How to start a room')}</div>
+      <p>2–20 players · ${Math.max(5000, form.tier * form.cap).toLocaleString('en-US')} room credits per player</p>
+      ${enabled ? `<div class="cm-pair">${input('title','Room title',form.title,28,'No personal details')}
+      ${who(ctx)}</div>` : ''}
+      <div class="cm-pair">
+        ${field('week','Schedule',weekOptions,form.week)}
+        ${field(form.week ? 'fixture' : 'match','Matchup',menu,form.week ? form.fixture : form.match)}
+        ${field('tier','Practice credits',tierOptions,form.tier)}
+        ${field('color','Room color',colors,form.color)}
+      </div>
+      <div class="cm-pair">
+        ${field('cap','Limit per player',caps,form.cap)}
+        ${field('boost','Simulated crowd',boosts,form.boost)}
+      </div>
+      <p class="cm-note">${capCopy(form.cap)} ${crowdCopy(form.boost,form.cap)}</p>
+      ${impossible ? '<p class="cm-warning">For Players only, set a limit of at least five or choose a simulated crowd.</p>' : ''}
+      ${premium ? toggle('vipOnly','VIP members only',form.vipOnly) : ''}
+      ${showUpgrade ? `<p>${passText} ${btn('go-season','Get a pass ↗','cm-link')}</p>` : ''}
+      ${enabled ? `${policies}
+        ${btn('create','Open a private room →','cm-main cm-wide',disabled(showUpgrade || impossible))}` :
+        `<p class="cm-warning">Rooms are unavailable on this site. Explore the practice calculator or play together on one device.</p>${btn('go-board','Play on one device →','cm-main')}`}
+    </section>
+    <div class="cm-stack">
+      <section class="cm-panel">
+        <div class="cm-line"><h2>Practice calculator</h2>${info('split','How prizes are divided')}</div>
+        ${projected(ctx)}
+      </section>
+      ${ctx.prefs.trained || !enabled ? '' : `<div class="cm-callout"><h3>First time leading a board?</h3>
+        <p>Learn the rules, try three scenarios and save your host preferences.</p>
+        ${btn('tab-training','Start host training ↗','cm-link')}</div>`}
+    </div>
+  </div>`
+}
+
+function capCopy(cap = 5) {
+  return cap <= 5 ? 'Each player can pick up to ' + selection(cap) + '.' :
+    'Up to five picks per player, or ' + cap + ' with a free VIP pass.'
+}
+function crowdCopy(boost, cap = 5) {
+  if (boost === boosts[1]) return 'Full stands fills every unclaimed square with a simulated player.'
+  if (boost === boosts[2]) return 'Players only requires 97 picks from real participants. You’ll need at least ' + Math.ceil(97/cap) + ' players.'
+  return 'Standard fills to at least 97 squares with a simulated crowd. Up to three squares can stay open.'
+}
+
+function roomList(ctx) {
+  const saved = roomSummary()
+  return `<section class="cm-panel">
+    <h2>My rooms</h2><p>Only rooms joined in this browser appear here. Room access expires 24 hours after creation.</p>
+    ${join(saved.map(room => `<div class="cm-room-link"><div><h3>${escape(room.title)}</h3>
+      <span>${room.isHost ? 'Host' : 'Guest'} · ${expiry(room.expires)}</span></div>
+      ${btn('open-' + room.id, 'Resume ↗','cm-plain')}</div>`)) || '<p>No open rooms on this device yet.</p>'}
+    <div class="cm-tools">${btn('paste','Paste invite link','cm-main')}${btn('tab-create','Host a room','cm-link')}</div>
+  </section>`
+}
+
+export const questions = [
+  ['Who can enter before kickoff?', ['Only your contacts', 'Anyone holding the current link'], 1,
+    'Send it privately. Renew the invitation if it reaches someone unintended.'],
+  ['One guest is new to the rules. What should you do?', ['Explain the split and wait for ready signals', 'Begin while they are choosing'], 0,
+    'Everyone needs a square and must mark themselves ready. You need two or more players.'],
+  ['A guest disrupts the group before kickoff. What should you do?', ['Post their personal details', 'Remove them and renew the link'], 1,
+    'Protect privacy. Removal renews the invitation. Send the replacement privately to trusted guests.'],
+]
+function training(ctx) {
+  const { prefs } = ctx
+  return `<div class="cm-cols"><section class="cm-panel">
+    <h2>Community board leader</h2>
+    <p>Set a goal, practice moderating and choose how to welcome guests. This local host profile is optional and free.</p>
+    ${field('stage','Hosting experience',stages,prefs.stage)}
+    ${field('group','My community',groups,prefs.group)}
+    ${field('goal','My main goal',goals,prefs.goal)}
+    ${btn('save-prefs','Save profile','cm-plain')}
+    <h3>Before sending a link</h3>
+    <p>Agree on a meeting time. Share the entry tier, the simulated crowd setting and the host share. Invite people privately, never in bulk.</p>
+    <h3>At kickoff</h3>
+    <p>Check readiness, answer questions, then lock the board. Advance one quarter at a time. Leave time to cheer, especially before the final.</p>
+    <div class="cm-tools">${btn('ask','Talk to OC Phil ↗','cm-link')}
+      ${btn('tab-settings','Try host coaching styles','cm-plain')}</div>
+  </section><section class="cm-panel">
+    <h2>Host assessment</h2><p>Answer three questions to complete training.</p>
+    ${join(questions.map(([q,answers,correct,note], i) => `<fieldset class="cm-question">
+      <legend>${i+1}. ${q}</legend>${join(answers.map((answer,j) =>
+      `<label class="cm-toggle"><input type="radio" data-cm-field="quiz-${i}" name="cm-q${i}" value="${j}"
+        ${ctx.answers[i]===j?'checked':''}>${answer}</label>`))}
+      ${ctx.checked ? `<p class="cm-note">${ctx.answers[i]===correct?'Correct. ':'Try again. '}${note}</p>` : ''}
+      </fieldset>`))}
+    ${btn('grade','Check answers','cm-main')}
+    ${prefs.trained ? '<p class="cm-earned">✓ Host training complete on this device</p>' : ''}
+  </section></div>`
+}
+
+function coaching(ctx) {
+  const room = ctx.room
+  const stage = room ? roomStage(room) : ctx.example
+  const tip = hostTip(ctx.prefs.tone,stage)
+  const message = tip ? `<div data-cm-tip role="status"><span class="cm-kicker">${escape(tip.title)}</span>
+      <p>${escape(tip.text)}</p></div>` : '<p data-cm-tip role="status">Coaching tips are off.</p>'
+  if (!room) return `<section class="cm-callout cm-stack">
+      <h3>Host coach</h3>
+      <p>Practice leading a room. Your coaching style stays in this browser. Guests only see the preset announcements you post.</p>
+      <div class="cm-pair">${field('pref-tone','Coaching style',hostStyles,ctx.prefs.tone)}
+        ${field('coach-example','Preview a moment',playExamples,stage)}</div>
+      ${message}
+    </section>`
+  return `<details class="cm-log cm-callout" data-cm-drawer="coach">
+    <summary>Host coach · ${escape(tip?.name || 'Off')}</summary>
+    <div class="cm-stack">
+      ${message}
+      ${tip?.notice ? btn('use-notice','Select “' + escape(tip.notice) + '”','cm-plain') : ''}
+      ${field('room-tone','Coaching style',hostStyles,ctx.prefs.tone)}
+      <p class="cm-note">Saved only in this browser.${room.turn===4 ? '' : ' Review the announcement below before posting it.'}</p>
+    </div>
+  </details>`
+}
+
+function settings(ctx) {
+  const { prefs } = ctx
+  return `<section class="cm-panel"><h2>Host settings</h2>
+    <p>Use these defaults when you create your next room. A room’s entry tier is fixed once created.</p>
+    <div class="cm-pair">
+      ${field('pref-tier','Default tier',tierOptions,prefs.tier)}
+      ${field('pref-color','Color',colors,prefs.color)}
+      ${field('pref-cap','Limit per player',caps,prefs.cap)}
+      ${field('pref-boost','Crowd',boosts,prefs.boost)}
+    </div>
+    ${coaching(ctx)}
+    <h3>In-room notices</h3><p>Show a short update in the game when the room changes. No push or email notifications.</p>
+    ${join(Object.entries(alerts).map(([key,name])=>toggle('pref-'+key,name,prefs[key])))}
+    ${btn('save-prefs','Save settings','cm-main')}
+    ${btn('go-privacy','Privacy notice ↗','cm-link')}
+  </section>`
+}
+
+function analytics() {
+  const stats = hostStats()
+  const n = stats.finished
+  const open = roomSummary().filter(s=>s.isHost).length
+  return `<section class="cm-panel">
+    <h2>Hosting record</h2>
+    <p>Verified finals you viewed as host in this browser. Totals count player seats, so returning friends count on each new board.</p>
+    <div class="cm-stats">
+      ${economics('Saved host rooms',open)}
+      ${economics('Boards finished',n)}
+      ${economics('Player seats',stats.players)}
+      ${economics('Player picks',stats.squares)}
+      ${economics('Simulated picks',stats.crowd)}
+      ${economics('Mean player fill',n ? (stats.squares/n).toFixed(1)+'%' : '—')}
+      ${economics('Room host credits',fmt(stats.host))}
+      ${economics('Group bonuses for you',fmt(stats.group))}
+    </div>
+    <p>${n ? 'Ask OC Phil for ideas to reach the next participation bonus.' :
+      'Host a board, play through the final and check the result to start your record.'}</p>
+    <div class="cm-tools">${btn('tab-create','Set up a board →','cm-main')}${btn('ask','Ask OC Phil ↗','cm-link')}</div>
+  </section>`
+}
+
+export function dashboard(ctx) {
+  const panels = { create:['Create',setup], rooms:['My rooms',roomList], analytics:['Record',analytics],
+    training:['Training',training], settings:['Settings',settings] }
+  const tabs = ctx.enabled ? `<div class="cm-tabs">${join(Object.entries(panels).map(([id,[name]]) =>
+    btn('tab-'+id,name,'cm-plain',press(ctx.panel===id))))}</div>` : ''
+  return `<header class="cm-top">
+    <div><div class="cm-kicker">Community / ${ctx.enabled ? 'Invite only' : 'Practice'}</div>
+    <h1>${ctx.enabled ? 'Host desk' : 'Board calculator'}</h1>
+    <p>${ctx.enabled ? 'Pick the matchup, share a private link and lead four quarters.' :
+      'Try a room setup and see how the practice pool changes.'}</p></div>
+    <div class="cm-tools">${ctx.enabled ? btn('paste','Join by link','cm-main') : ''}
+      ${btn('ask','Ask OC Phil ↗','cm-link')}</div></header>
+    ${tabs}${panels[ctx.enabled ? ctx.panel : 'create'][1](ctx)}`
+}
+
+export function joinView(ctx) {
+  const r = ctx.preview
+  const slots = openSeats(r)
+  const vipNeeded = r.rules.vipOnly && !ctx.vip
+  return `<div class="cm-cols"><section class="cm-panel">
+    <div class="cm-kicker">Guest invitation · ${expiry(r.expires)}</div>
+    <h1 tabindex="-1" data-cm-heading>${escape(r.title)}</h1><h2>${escape(matchup(roomPair(ctx,r)))}</h2>
+    <p>${r.count} playing · ${vacancy(slots)} · ${r.rules.tier} practice credits per square</p>
+    <p>${crowdCopy(r.boost, r.cap)} This matchup uses a new simulated draw.</p>
+    ${slots ? who(ctx) : ''}${policies}
+    ${!slots ? `<p class="cm-warning" role="status">Room full. Every player needs a square. Check again if someone releases a spot.</p>
+      ${btn('retry','Check for a seat','cm-main')}` :
+      vipNeeded ? `<p class="cm-warning">${passText} Reopen your invitation after activating a pass.</p>
+      ${btn('go-season','Get a free pass ↗','cm-main')}` :
+      btn('join','Join this room →','cm-main')}
+    ${btn('go-host','Back to host desk','cm-link')}
+  </section><section class="cm-panel">
+    <h2>Your room credits</h2>
+    <p>You start with ${allowance(r).toLocaleString('en-US')} credits for this room only. ${capCopy(r.cap)} The group bonus goes to your local practice wallet after the final.</p>
+    ${economics('Current fill',r.fill + ' / 100')}
+    ${economics('Simulated squares',r.crowd)}
+    ${sheet(r.rules,estimate(r.rules, r.fill))}
+    ${btn('info-split','Explain the split','cm-link')}
+  </section></div>`
+}
+
+function roster(ctx) {
+  const r = ctx.room
+  return `<section class="cm-panel">
+    <div class="cm-line"><h2>Players · ${r.players.length}</h2>${info('bonus','How group bonuses work')}</div>
+    ${r.locked ? '' : `<p class="cm-note">${vacancy(openSeats(r))} · We hold one square for each player.</p>`}
+    <p>${r.real} player picks · ${r.crowd} simulated · ${100-r.fill} open at kickoff</p>
+    <ul class="cm-roster">${join(r.players.map((p,i) => {
+      const icon = publicMarker(p.marker)
+      return `<li><div class="cm-member">
+        ${icon ? markerHTML(icon,34) : `<span class="cm-seat">${i+1}</span>`}
+        <div><strong>${escape(p.name)}${i===r.me ? ' · You' : ''}</strong>
+          <span>${i===0 ? 'Host · ' : ''}${p.vip ? 'VIP · ' : ''}${r.locked ?
+            selection(p.picks.length) : p.ready ? 'Ready' : selection(p.picks.length) + ' · Editing'}</span>
+          ${p.cheer ? `<span class="cm-quote">${escape(p.cheer)}</span>` : ''}</div>
+      </div>
+      ${!r.locked && r.me===0 && i>0 ? btn('remove-' + i,'Remove','cm-link cm-danger',
+        `aria-label="Remove ${escape(p.name)}"`) : ''}</li>`
+    }))}</ul>
+    ${r.turn<4 ? `<h3>Cheer for your group</h3>
+      <div class="cm-tools cm-cheer">${join(reactions.map((phrase,i)=>
+        btn('cheer-'+i,escape(phrase),'cm-plain',press(r.players[r.me].cheer===phrase))))}</div>
+      <p class="cm-note">${r.players.filter(p=>p.cheer).length} of ${r.players.length} cheered.
+        ${r.players.some(p=>p.left && !p.cheer) ? 'A player left before cheering. The group keeps its base bonus.' :
+          'Everyone cheering adds 10 extra practice credits each.'}</p>` : ''}
+  </section>`
+}
+
+function lead(ctx) {
+  const r = ctx.room
+  const canChange = !r.players.some(p => p.ready)
+  return `<section class="cm-panel">
+    <div class="cm-line"><h2>Host controls</h2>${info('host','Leading the group')}</div>
+    ${!r.locked ? `<div class="cm-tools">${openSeats(r) ? btn('invite','Invite friends','cm-main') : '<strong>Room full</strong>'}
+      ${btn('rotate','Renew link','cm-link')}</div>
+      ${field('boostRoom','Crowd',r.cap < 5 ? boosts.slice(0,2) : boosts,r.boost,disabled(!canChange))}
+      <p class="cm-note">${canChange ? crowdCopy(r.boost,r.cap) : 'Ask everyone to edit their picks before changing the crowd.'}</p>` : ''}
+    ${coaching(ctx)}
+    ${field('notice','Announcement',announcements,ctx.notice)}
+    <div class="cm-tools">${btn('announce','Announce','cm-plain')}
+      ${btn('ask','Ask OC Phil ↗','cm-link')}</div>
+    <p class="cm-note">Only members see notices. ${r.locked ? 'New joins are closed.' :
+      'Renewing the link invalidates the old one. Current players stay in the room.'}</p>
+  </section>`
+}
+
+function activity(ctx) {
+  const r = ctx.room
+  return `<details class="cm-panel cm-log" data-cm-drawer="events"><summary>Activity · Latest ${r.events.length}</summary>
+    <ol>${join(r.events.map(e => `<li><strong>${escape(r.players.find(p=>p.id===e.who)?.name || '')}</strong> ${escape(e.event)}</li>`))}</ol>
+  </details>`
+}
+
+function controls(r) {
+  const mine = r.players[r.me]
+  if (r.locked) {
+    if (r.turn === 4) return ''
+    return `<section class="cm-panel cm-controls">
+      ${r.me===0 ? btn('advance','Play quarter ' + (r.turn + 1) + ' →','cm-main cm-wide') :
+        `<p>Waiting for the host to play quarter ${r.turn+1}. Your board updates automatically.</p>`}
+      ${r.turn === 3 && !mine.cheer ? '<p>Last chance to cheer before the final.</p>' : ''}
+    </section>`
+  }
+  const ready = r.players.filter(p=>p.ready).length
+  const limit = seatCap(r)
+  const canLock = r.count >= 2 && ready===r.count && r.fill >= r.rules.min
+  const tip = r.count<2 ? 'Invite at least one more player.' :
+    r.fill < r.rules.min ? 'Need 97 player squares. To change the crowd, everyone must choose Edit picks.' :
+    ready!==r.count ? 'Wait for everyone to mark Ready.' :
+    r.me===0 ? 'Locking ends invitations and reveals the digits.' : 'Everyone is ready. Waiting for the host to lock.'
+  return `<section class="cm-panel cm-controls">
+    <div class="cm-line"><h2>My picks · ${mine.picks.length}/${limit}</h2>
+      <span>${fmt(allowance(r)*100 - mine.picks.length*r.rules.tier*100)} room credits left</span></div>
+    <p>${mine.picks.length ? 'Squares ' + mine.picks.map(square).join(' · ') : 'Tap up to ' + selection(limit) + ' or use Quick pick.'}</p>
+    ${limit < personalCap(r) ? `<p class="cm-note">Your limit is now ${selection(limit)}. One square is reserved for each player still choosing.</p>` : ''}
+    <div class="cm-tools">${mine.ready ?
+      btn('unready','Edit picks','cm-plain') :
+      btn('ready','Ready · ' + (mine.picks.length*r.rules.tier).toLocaleString('en-US') + ' cr','cm-main',disabled(!mine.picks.length)) +
+      btn('quick','Quick pick','cm-plain',disabled(mine.picks.length>=limit || r.real===100)) +
+      btn('clear','Clear','cm-link',disabled(!mine.picks.length))}</div>
+    <p>${ready}/${r.count} ready · ${tip}</p>
+    ${r.me===0 ? btn('lock','Lock board →','cm-main cm-wide',disabled(!canLock)) : ''}
+  </section>`
+}
+
+function scoring(r, pair, ctx) {
+  const selected = r.quarters?.[ctx.quarter] || r.quarters?.at(-1)
+  const q = ctx.regulation && selected?.regulation ? { ...selected.regulation, headline:'Regulation tie' } : selected
+  const phase = !r.locked ? 'Picking' : ctx.quarter >= 0 ? selected?.regulation && !ctx.regulation ? 'Review OT' : 'Review Q' + (ctx.quarter+1) :
+    r.turn===4 ? 'Final' : r.turn ? 'End of Q'+r.turn : 'Kickoff'
+  const block = (team, score, side) => `<div><span>${side} · ${escape(team.abbr)}</span>
+    <strong>${escape(team.name)}</strong><b>${score ?? 0}</b></div>`
+  return `<section class="cm-score" aria-label="Room scoreboard">
+    <div class="cm-line"><span class="cm-kicker">${phase}${q?.regulation?' · OT':''}</span><span>Practice simulation</span></div>
+    <div class="cm-scoreboard">${block(pair.home,q?.home,'Home')}${block(pair.away,q?.away,'Away')}</div>
+    ${q ? `<div class="cm-tools">
+      ${join(r.quarters.map((period,i) => btn('quarter-'+i,'Q'+(i+1),'cm-q',
+        press(period===selected && (!period.regulation || ctx.regulation))) +
+        (period.regulation ? btn('overtime','OT','cm-q',press(period===selected && !ctx.regulation)) : '')))}<span>Square ${square(q.index)} · ${escape(q.headline)}</span></div>` :
+      `<p>${r.rules.tier} credits per square · ${r.rules.vipOnly ? 'VIP only' : 'All members'}</p>`}
+  </section>`
+}
+
+function result(r, ctx) {
+  const { statement:s } = r
+  const amounts = balance(r)
+  const owner = row => !row.winner ? 'Unclaimed' : row.winner.crowd ? 'Simulated crowd' :
+    escape(r.players[row.winner.seat].name)
+  return `<section class="cm-panel cm-recap">
+    <div class="cm-line"><h2 tabindex="-1" data-cm-heading>Final statement</h2>${info('split','Explain the split')}</div>
+    <div class="cm-stats">
+      ${economics('Starting balance',fmt(amounts.start))}
+      ${economics('Entry','−' + fmt(amounts.entry))}
+      ${economics('My prizes','+' + fmt(amounts.winnings))}
+      ${r.me===0 ? economics('My host share','+'+fmt(amounts.host)) : ''}
+      ${economics('Room balance',fmt(amounts.remaining))}
+      ${economics('Extra group bonus','+' + fmt(amounts.wallet))}
+    </div>
+    <p>${ctx.paymentFailed ? 'The draw verified. Refresh to retry the group bonus transfer.' : ctx.verified === true ?
+      'The draw verified. Only the group bonus transfers to your local practice wallet, once per room.' :
+      ctx.verified === false ? 'The draw could not be verified. No transfer requested. Refresh to check again.' :
+      'Checking the draw before transferring the group bonus.'}</p>
+    <p class="cm-note">All other credits stay in this room. No purchases or cash value.</p>
+    ${r.me===0 ? coaching(ctx) : ''}
+    <div class="cm-statement">${join(s.lines.map(line => `<div>
+      <strong>${line.period} · ${line.home}–${line.away}</strong>
+      <span>#${square(line.index)} · ${owner(line)}</span><strong>${fmt(line.total)}</strong>
+      ${line.bonus || line.shared ? `<small>Includes ${fmt(line.bonus)} VIP and ${fmt(line.shared)} redistributed.</small>` : ''}
+      </div>`))}</div>
+    <details data-cm-drawer="settlement"><summary>Where the pool went</summary>
+      ${economics('All player awards',fmt(s.totals.reduce((a,b)=>a+b,0)))}
+      ${economics('Simulated crowd',fmt(s.crowd))}
+      ${economics('Host',fmt(s.host))}${economics('House',fmt(s.house))}
+      ${economics('Unallocated carry',fmt(s.carry))}${economics('Total',fmt(s.gross))}
+      <p class="cm-note">${fmt(s.dead)} unclaimed credits were divided at the final. See split rules for details.</p>
+    </details>
+    <div class="cm-tools">${btn('proof','Review draw','cm-link')}${btn('go-host','Return to host desk','cm-plain')}</div>
+  </section>`
+}
+
+export function coachRoom(ctx) {
+  const { key, invite, secret, ...r } = ctx.room
+  const { home, away } = roomPair(ctx, r)
+  const game = {
+    phase: !r.locked ? 'picking' : r.turn===4 ? 'final' : 'playing',
+    picks:r.players[r.me].picks, homeDigits:r.homeDigits || [], awayDigits:r.awayDigits || [], quarters:r.quarters || [],
+  }
+  return { ...r, game, match:{home,away} }
+}
+
+export function roomPage(ctx) {
+  const r = ctx.room
+  const { game, match:pair } = coachRoom(ctx)
+  const focus = game.quarters[ctx.quarter] || game.quarters.at(-1) || null
+  const grid = ctx.grid({game,home:pair.home,away:pair.away,players:r.players,me:r.me,cursor:ctx.cursor,focus,locked:r.locked,regulation:ctx.regulation})
+  return `<div class="cm-room" style="--room:${roomColor(r.color)}">
+    <header class="cm-top">
+      <div><div class="cm-kicker">${r.me===0?'Hosting':'Guest'} / ${expiry(r.expires)}</div>
+        <h1 tabindex="-1" data-cm-heading>${escape(r.title)}</h1></div>
+      <div class="cm-tools">
+        ${r.me===0 && openSeats(r) ? btn('invite','Invite friends','cm-main') : ''}
+        ${btn('refresh','Refresh','cm-plain')}${info('room','Room access and privacy')}
+        ${r.me===0 ? btn('close','Close room','cm-link cm-danger') : btn('leave','Leave room','cm-link cm-danger')}</div>
+    </header>
+    <div class="cm-banner"><span><strong>Host notice</strong> · ${escape(r.announcement)}</span>
+      <span>Group bonus +${fmt(r.bonus)} each ${info('bonus','Group bonus details')}</span></div>
+    <div class="cm-columns">
+      <div class="cm-stack">
+        ${scoring(r,pair,ctx)}
+        ${r.turn===4 ? result(r,ctx) : controls(r)}
+        ${grid}
+      </div>
+      <div class="cm-stack">
+        ${r.me===0 && r.turn<4 ? lead(ctx) : ''}
+        ${roster(ctx)}
+        ${activity(ctx)}
+        <details class="cm-panel cm-log" data-cm-drawer="split"><summary>Room rules and draw</summary>
+          <p>${escape(r.boost)} · ${r.rules.tier} credits per square. ${capCopy(r.cap)}</p>
+          ${sheet(r.rules,estimate(r.rules,r.fill))}
+          <div class="cm-tools">${btn('info-split','Split rules','cm-link')}${btn('proof','Draw details','cm-link')}</div>
+        </details>
+      </div>
+    </div>
+  </div>`
+}
+
+const guidance = {
+  split: ['How the pool works',
+    'Only the direct square wins a period. The player pool splits 15%, 25%, 15%, 45%. If tied after four quarters, regulation Q4 and overtime split that last 45%.',
+    'At the final, unclaimed prizes split 10% to the house, 5% to the host and 85% equally across winning periods, including crowd wins. If no period wins or a share is under one credit, that portion remains unallocated.',
+    'VIP-only rooms reserve 3% of the total for winning bonuses. In open rooms at tiers 50 and above, a VIP win gets 3% extra from the house. Group bonuses sit outside the pool.'],
+  host: ['Leading the game',
+    'Choose a title and nickname. Share your private invitation with people you trust. Each player chooses at least one square and taps Ready. The host can limit picks to 1–10. Standard players can pick up to five and VIP members up to ten.',
+    'Each player starts with 5,000 room credits. At 1,000 per square, a limit over five raises that free starting balance for everyone to cover the limit.',
+    'At least two players and 97 filled squares are required. Standard adds simulated players to reach the minimum. Lock the board to reveal shuffled digits, then play each quarter.'],
+  bonus: ['Earn more together',
+    'Each additional player adds five practice credits per person, up to 20. If everyone cheers before the final, each player gets another 10. Simulated seats do not count.',
+    'Open the verified final on your own device before the host closes the room. Only this bonus transfers to your local practice wallet.'],
+  room: ['Room privacy',
+    'Invite links admit anyone who has them before kickoff. Use nicknames and only share with trusted players. Your browser saves access to your seat for up to 24 hours. Clearing site data may prevent you from returning.',
+    'While this room is open, the game checks for updates. Guests can leave to remove their nickname. After kickoff anonymous picks remain to preserve the draw. The host can close the room for everyone.'],
+}
+export function infoDialog(topic) {
+  const [title, ...paragraphs] = guidance[topic]
+  return [title, join(paragraphs.map(text=>`<p>${text}</p>`)) +
+    `<div class="cm-tools">${btn('dismiss','Got it','cm-main')}${btn('ask','Ask OC Phil ↗','cm-link')}</div>`]
+}
+export function drawDialog(r, verified) {
+  return ['Draw details', `<p>The room records a fingerprint before picks lock. After the final, this device checks that the revealed seed produces the same fingerprint, digits and scores.</p>
+    <span>SHA-256 fingerprint</span><code>${escape(r.digest)}</code>
+    ${r.turn===4 ? `<strong>${verified ? 'Draw verified' : 'Draw not verified'}</strong>
+      <p>Seed ${r.seed} · Match ${r.match}</p><code>Salt ${escape(r.salt)}</code>` :
+      '<p>Seed and salt are revealed at the final.</p>'}
+    ${btn('dismiss','Done','cm-main')}`]
+}
+export function invitationDialog(ctx) {
+  return ['Invite your group', `<p>Anyone with this link may enter before kickoff. Send it privately. The room expires ${timeLabel(ctx.room.expires)}.</p>
+    <div class="cm-tools">${btn('copy','Copy invite link','cm-main')}
+      ${btn('share','Share…','cm-plain')}</div>
+    <h3>Promote game night</h3>
+    ${field('promo','Invitation style',['Game night','New players','Final call'],ctx.promo)}
+    <p data-cm-blurb>${escape(inviteBlurb(ctx))}</p>
+    ${btn('promo','Copy message and link','cm-plain')}
+    <label class="cm-field" data-cm-backup hidden><span>Copy manually</span>
+      <textarea readonly rows="5" spellcheck="false" autocomplete="off"></textarea></label>
+    <p role="status" data-cm-feedback></p>`]
+}
+export function inviteBlurb(ctx) {
+  const r = ctx.room
+  const text = {
+    'Game night':'Game night! Join us for ',
+    'New players':'First board? We’ll walk through the rules at ',
+    'Final call':'We’re almost ready to lock picks for ',
+  }
+  return text[ctx.promo] + r.title + ' · ' + matchup(roomPair(ctx,r)) + '. ' + r.rules.tier +
+    ' practice credits per square. No purchases or cash prizes. ' +
+    (r.rules.vipOnly ? 'Free VIP pass required. ' : '') + 'Keep this invite private.'
+}
+export function pasteDialog() {
+  return ['Join by link', `<p>Paste a private invitation for this site. You’ll see room details before choosing a nickname.</p>
+    <label class="cm-field"><span>Invitation</span>
+      <textarea data-cm-invite rows="4" autocomplete="off" spellcheck="false" maxlength="1024"></textarea></label>
+    <p data-cm-feedback role="alert"></p>${btn('preview','Preview room →','cm-main')}`]
+}
+export function confirmDialog(action, name) {
+  const [title, body, label] = {
+    close:['Close for everyone?', 'This deletes the room. Let all players view their results and receive their bonuses first.', 'Close room'],
+    leave:['Leave the room?', 'This removes your name and access. Locked picks remain anonymous. You cannot rejoin after kickoff.', 'Leave room'],
+    remove:['Remove ' + name + '?', 'Their picks will be released. The current link stops working and you will need to share a new one.', 'Remove guest'],
+    rotate:['Renew invitation?', 'This immediately disables all copies of the old invitation. Current players keep their seats.', 'Renew link'],
+    lock:['Lock the board?', 'This reveals the digits and closes invitations. Nobody can change picks after this step.', 'Lock board'],
+  }[action]
+  return [title, `<p>${body}</p><div class="cm-tools">${btn('dismiss','Cancel','cm-plain')}
+    ${btn('confirm',label,'cm-main')}</div>`]
+}
+export function showDialog(dialog, [title, html]) {
+  dialog.innerHTML = `<div class="cm-stack"><div class="cm-line"><h2 id="cm-heading">${escape(title)}</h2>
+    ${btn('dismiss','×','cm-info cm-x','aria-label="Close dialog"')}</div>${html}</div>`
+  if (!dialog.open) dialog.showModal()
+}
+
+export function content(ctx) {
+  if (ctx.issue) return `<section class="cm-panel">
+    <h2 tabindex="-1" data-cm-heading>Room unavailable</h2><p>${escape(ctx.issue)}</p>
+    <div class="cm-tools">${ctx.retry ? btn('retry','Try again','cm-main') : ''}
+    ${btn('paste','Paste a new link','cm-plain')}${btn('go-host','Host desk ↗','cm-link')}</div></section>`
+  if (ctx.room) return roomPage(ctx)
+  if (ctx.preview) return joinView(ctx)
+  if (ctx.loading) return '<section class="cm-panel" role="status">Checking room access…</section>'
+  return dashboard(ctx)
+}

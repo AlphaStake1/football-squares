@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<title>Coastal Wave</title>
+<defs>
+  <pattern id="grain" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2" fill="#10274b" opacity=".32"/></pattern>
+  <clipPath id="round"><circle r="201"/></clipPath>
+</defs>
+<rect width="512" height="512" fill="#10274b"/>
+<path fill="#2863ae" d="M0 270 512 30V157L0 397Z"/>
+<path fill="#65ddcf" d="M0 426 512 186V200L0 440Z"/>
+<path fill="#fff7e6" d="M0 447 512 207V212L0 452Z"/>
+<rect width="512" height="512" fill="url(#grain)"/>
+<rect width="482" height="482" x="15" y="15" rx="8" stroke="#fff7e6" fill="none" stroke-width="3" opacity=".78"/>
+<g fill="#65ddcf"><circle cx="28" cy="28" r="5"/><circle cx="484" cy="28" r="5"/><circle cx="28" cy="484" r="5"/><circle cx="484" cy="484" r="5"/></g>
+<g transform="translate(256 256)">
+  <circle r="220" fill="#10274b" stroke="#fff7e6" stroke-width="6"/>
+  <circle r="207" fill="#65ddcf" stroke="#65ddcf" stroke-width="3"/>
+  <g clip-path="url(#round)" opacity=".36" fill="#fff7e6"><path transform="rotate(0)" d="M0 0L-33 -255H33Z"/><path transform="rotate(36)" d="M0 0L-33 -255H33Z"/><path transform="rotate(72)" d="M0 0L-33 -255H33Z"/><path transform="rotate(108)" d="M0 0L-33 -255H33Z"/><path transform="rotate(144)" d="M0 0L-33 -255H33Z"/><path transform="rotate(180)" d="M0 0L-33 -255H33Z"/><path transform="rotate(216)" d="M0 0L-33 -255H33Z"/><path transform="rotate(252)" d="M0 0L-33 -255H33Z"/><path transform="rotate(288)" d="M0 0L-33 -255H33Z"/><path transform="rotate(324)" d="M0 0L-33 -255H33Z"/></g>
+  <circle r="188" fill="none" stroke="#10274b" stroke-width="4" stroke-dasharray="6 11" opacity=".5"/>
+</g>
+<g fill="#fff7e6" stroke="#10274b" stroke-width="4" stroke-linejoin="round">
+  <path transform="translate(79 128) scale(1.5)" d="M0-19 5-5 19 0 5 5 0 19-5 5-19 0-5-5Z"/>
+  <path transform="translate(399 123)" d="M0-19 5-5 19 0 5 5 0 19-5 5-19 0-5-5Z"/>
+  <path transform="translate(113 398) scale(.9)" d="M0-19 5-5 19 0 5 5 0 19-5 5-19 0-5-5Z"/>
+</g>
+<g transform="rotate(-11 252 250)" stroke-linecap="round" stroke-linejoin="round" stroke="#10274b" stroke-width="10">
+  <path fill="#10274b" stroke="#fff7e6" stroke-width="21" d="M135 354Q73 269 97 189C139 43 362 63 388 210L393 225L369 238L285 303L304 337L238 390L177 369Z"/>
+  <path fill="#2863ae" d="M135 354Q73 269 97 189C139 43 362 63 388 210L393 225L315 242Q295 274 304 337L238 390L177 369Z"/>
+  <path fill="url(#grain)" d="M100 251Q162 319 302 266L304 337L238 390L177 369L135 354Z" stroke="none"/>
+  <path fill="#8ebfff" d="M123 265Q104 158 216 123Q119 167 123 265Z" stroke="none"/>
+  <path fill="#fff7e6" d="M181 105Q308 122 329 235L369 226Q351 126 253 95Q214 90 181 105Z" stroke-width="7"/>
+  <path fill="#65ddcf" d="M218 104Q329 124 347 228L357 224Q337 125 237 103Z" stroke="none"/>
+  <path d="M141 290Q160 321 191 327" stroke="#fff7e6" fill="none" stroke-width="7"/>
+  <path d="M285 176l10 17m-23-4 8 14" fill="none" stroke-width="8"/>
+  <path fill="#10274b" d="M305 235L391 221L369 278L294 279Z"/>
+  <path stroke="none" fill="#8ebfff" d="M320 243L379 233L371 247L317 256Z"/>
+  <g fill="#fff7e6" transform="translate(204 221) rotate(-8)" stroke-width="8"><path d="M-59 30C-12 42-45-40 14-42Q51-43 57-5Q24-29 18-1Q17 24 57 17Q9 64-59 30Z"/><path stroke="#10274b" fill="#65ddcf" stroke-width="5" d="M-19 32Q10 23-3 5Q19 28 34 28Q8 45-19 32Z"/></g>
+  <g fill="none">
+    <path stroke-width="23" d="M313 245L396 239Q411 239 414 257L423 326Q424 354 399 380L377 402Q367 410 349 402L235 326M291 292L415 284M306 343L417 331M371 245L378 393"/>
+    <path stroke="#fff7e6" stroke-width="9" d="M313 245L396 239Q411 239 414 257L423 326Q424 354 399 380L377 402Q367 410 349 402L235 326M291 292L415 284M306 343L417 331M371 245L378 393"/>
+  </g>
+  <circle cx="235" cy="322" r="24" fill="#fff7e6" stroke-width="7"/>
+  <circle cx="235" cy="322" r="10" fill="#10274b" stroke="none"/>
+  <rect x="285" y="226" width="34" height="34" rx="8" fill="#65ddcf" stroke-width="7"/>
+  <path d="M301 242h3" stroke-width="8"/>
+</g>
+</svg>

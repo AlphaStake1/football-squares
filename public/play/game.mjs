@@ -1,364 +1,555 @@
-import {createParty,restoreParty,partyToggle,partyNext,partyClear,partyQuick,standings} from './party.mjs'
-let party=null, calls=[]
-import { createGame, toggle, quickPick, lock, advance, restoreGame } from './engine.mjs'
-import { icon, crest } from './art.mjs'
-import { correctCalls, loadClub, recordGame, recordArcade, mountClub, shareGame, readChallenge } from './club.mjs'
-import { mountArcade } from './arcade.mjs'
+import { createParty, partyToggle, partyNext, partyClear, partyQuick } from './party.mjs';
+import { toggle, quickPick, lock, advance, pickLimit } from './engine.mjs';
+import { icon, crest } from './art.mjs';
+import { loadClub, recordGame, recordArcade, mountClub, shareGame, readChallenge } from './club.mjs';
+import { mountArcade } from './arcade.mjs';
+import { mountStudio, hasSignature, getEquipped, listMarkers, markerHTML, recordMarkerUse } from './studio.mjs';
+import { mountSeason, getFavorite, getFixture, getRewards, recordSeason, recordActivity } from './season.mjs';
+import { mountSupport } from './support.mjs';
+import { mountCoach } from './coach.mjs';
+import { boardHTML, grid, teams, seatColors, label, matchupName, esc } from './board.mjs';
+import { loadBoards, selectBoard, saveBoards, syncBoards, storageKey, createSession, keyOf, scheduled, progress, randomSeed, boardKey } from './sessions.mjs';
+import { periodResults, patterns } from './scoring.mjs';
+import { terms, estimate, settle, fmt, groupBonus } from './pool.mjs';
+import { readBank, enter, pay, alreadyPlayed, awardBonus } from './bank.mjs';
+import { commitment } from './proof.mjs';
+import { mountGuide, receiptHTML, extras, example } from './guide.mjs';
+import { mountCommunity, parseInvite, roomSummary } from './community.mjs';
 
-const teams = [
-  ['Seattle','Surge','SEA','#62d7ff','Phoenix','Firebirds','PHX','#ff8962'],
-  ['Charlotte','Royals','CLT','#c49aff','Austin','Stampede','AUS','#fcbd58'],
-  ['Dallas','Stars','DAL','#83b6ff','Denver','Summit','DEN','#ff8859'],
-  ['Miami','Tide','MIA','#43e8c8','Chicago','Hawks','CHI','#ff7890']
-].map(([city,name,abbr,color,c,n,a,h], i) => ({
-  home:{city,name,abbr,color,id:i*2}, away:{city:c,name:n,abbr:a,color:h,id:i*2+1}
-}))
-const $ = sel => document.querySelector(sel)
-const main = $('#main'), modal = $('#modal'), storageKey='football-squares.board.v1'
-const club = loadClub()
-const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
-const label = i => String(i+1).padStart(2,'0')
-const hits = picks => game.quarters.filter(q=>picks.includes(q.index)).length
-let game = createGame(seed()), rival=null, view='board', sound=false, award=0
-let audio, cleanup, toastTimer, autoTimer, activeQuarter=-1, cursor=0, invite=null
-function readRival(r) {
-  if (!r || r.seed!==game.seed || r.match!==game.match || typeof r.name!=='string' ||
-      !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]{0,17}$/u.test(r.name) ||
-      !Array.isArray(r.picks) || !r.picks.length || r.picks.length>3 ||
-      !r.picks.every(p=>Number.isInteger(p)&&p>=0&&p<=99)) return null
-  return {name:r.name,picks:r.picks,seed:r.seed,match:r.match}
-}
-try {
-  const saved=JSON.parse(localStorage.getItem(storageKey))
-  game=restoreGame(saved?.game) || game
-  party=restoreParty(saved?.party)
-  if(party && (game.phase==='picking' ? (party.turn>=party.players.length || game.picks.length) :
-    (party.turn!==party.players.length || String(party.players[0].picks)!==String(game.picks)))) party=null
-  if (Array.isArray(saved?.calls) && !party) {
-    calls=saved.calls.slice(0,Math.min(4,game.quarters.length+1)).map(c=>['home','away','tie'].includes(c)?c:null)
-  }
-  sound=saved?.sound===true
-  rival=readRival(saved?.rival)
-  award=Number.isInteger(saved?.award)&&saved.award>=0&&saved.award<300?saved.award:0
-} catch { /* Invalid or disabled storage starts a fresh board. */ }
-function persist(){
-  try { localStorage.setItem(storageKey,JSON.stringify({game,sound,rival,award,party,calls})) }
-  catch { $('#storage').textContent='Session only · Storage unavailable' }
-}
+const $=sel=>document.querySelector(sel);
+const main=$('#main'), modal=$('#modal');
+const book=loadBoards(), club=loadClub();
+const roomsEnabled=location.hostname.endsWith('.netlify.app') ||
+  (['localhost','127.0.0.1'].includes(location.hostname) && location.pathname.startsWith('/play/'));
+const all=()=>[book.current,...book.other];
+const visible=()=>all().filter(progress);
+const fixture=()=>scheduled(book.current);
+const match=()=>fixture()||teams[book.current.game.match];
+const withFixture=s=>s.config.fixture?{...s.game,fixture:s.config.fixture}:s.game;
+const changing=()=>book.current.game.phase==='picking';
+const info=s=>matchupName(scheduled(s)||teams[s.game.match]);
+let view='board', cursor=0, activeQuarter=-1, pattern='forward', regulation=false;
+let cleanup, pending, toastTimer, autoTimer, audio, busy=false, roomInvite, assignSquare=null;
+let coach, roomContext, lastMarker=getEquipped();
+const active=()=>visible().map(s=>({id:keyOf(s),picks:s.game.picks.length,phase:s.game.phase}));
+const currentPicks=()=>book.current.party?.players[book.current.party.turn]?.picks||book.current.game.picks;
+const routes={
+  board:['board','Game board'], schedule:['schedule','Schedule'], locker:['locker','Locker'],
+  lounge:['lounge','Lounge'], arcade:['arcade','Arcade'], more:['more','More'],
+  studio:['studio','Marker studio'], season:['season','Season pass'], rewards:['cup','Rewards'],
+  profile:['user','My profile'], host:['flag','Host a board'], room:['lounge','Invite rooms'],
+  active:['board','My boards'], wallet:['wallet','Practice wallet'], verify:['verify','Verify draw'],
+  rules:['help','How to play'], support:['info','Support'], privacy:['lock','Privacy notice'], terms:['info','Terms of play'],
+  collectibles:['studio','NFT guide'],fantasy:['cup','Fantasy football'],guides:['info','Game day guide'],
+};
 function toast(text) {
-  clearTimeout(toastTimer)
-  $('#notice').textContent=text
-  toastTimer=setTimeout(()=>$('#notice').textContent='',3000)
+  clearTimeout(toastTimer);
+  $('#notice').textContent=text;
+  toastTimer=setTimeout(()=>$('#notice').textContent='',3500);
 }
+function persist() {
+  if (!saveBoards(book)) $('#storage').textContent='Session only · Storage unavailable';
+}
+function seal(s) {
+  if(s.config.digest || !crypto.subtle)return;
+  commitment(s.game.seed,s.game.match,s.config.salt).then(d=>{
+    s.config.digest=d;
+    if(all().includes(s))persist();
+    if(view==='verify' && s===book.current && $('[data-digest]'))$('[data-digest]').textContent=d;
+  }).catch(()=>{});
+}
+function resetFocus() { activeQuarter=-1; pattern='forward'; regulation=false; }
+function stopAuto(){ clearInterval(autoTimer); autoTimer=null; }
 function playTone(freq=460,win=false) {
-  if (!sound || !window.AudioContext) return
+  if(!book.sound || !window.AudioContext)return;
   try {
-    audio ||= new AudioContext()
-    if (audio.state==='suspended') audio.resume().catch(()=>{})
-    for (const [i,m] of (win?[1,1.25,1.5,2]:[1]).entries()){
-      const t=audio.currentTime+i*.09, tone=audio.createOscillator(), gain=audio.createGain()
-      tone.frequency.value=freq*m
-      gain.gain.setValueAtTime(.055,t)
-      gain.gain.exponentialRampToValueAtTime(.0001,t+.21)
-      tone.connect(gain).connect(audio.destination)
-      tone.start(t);tone.stop(t+.23)
+    audio ||= new AudioContext();
+    if(audio.state==='suspended')audio.resume().catch(()=>{});
+    for(const [i,m] of (win?[1,1.25,1.5,2]:[1]).entries()){
+      const t=audio.currentTime+i*.09,tone=audio.createOscillator(),gain=audio.createGain();
+      tone.frequency.value=freq*m;
+      gain.gain.setValueAtTime(.055,t);
+      gain.gain.exponentialRampToValueAtTime(.0001,t+.21);
+      tone.connect(gain).connect(audio.destination);tone.start(t);tone.stop(t+.23);
     }
-  } catch { sound=false }
+  } catch { book.sound=false; }
 }
-function header(){
-  $('nav').innerHTML=['board','lounge','arcade'].map((v,i)=>`<button data-action="${v}" aria-current="${view===v?'page':'false'}">${icon(v)}${['Game board','Lounge','Arcade'][i]}</button>`).join('')
-  $('#player').innerHTML=`<span class="avatar">${icon('user',21)}</span><span class="identity"><strong>${club.name}</strong><span class="meter"><i style="width:${club.xp%100}%"></i></span></span><b>LV ${club.level}</b>`
-  $('#player').setAttribute('aria-label',`Player profile, ${club.name}, level ${club.level}, ${club.xp} XP`)
-  $('.sound').innerHTML=icon(sound?'sound':'mute',20)
-  $('.sound').setAttribute('aria-label',sound?'Mute sound':'Enable sound')
-  $('.sound').setAttribute('aria-pressed',String(sound))
+function header() {
+  const nav=Object.keys(routes).slice(0,6);
+  const selected=nav.includes(view)?view:['room','host'].includes(view)?'lounge':view==='studio'?'locker':'more';
+  $('nav').innerHTML=nav.map(v=>`<button data-action="${v}" aria-current="${selected===v?'page':'false'}">${icon(routes[v][0],19)}<span>${v==='board'?'<span class="long">Game </span>board':routes[v][1]}</span></button>`).join('');
+  $('#player').innerHTML=`<span class="avatar">${esc(Array.from(club.name)[0])}</span><span class="identity"><strong>${esc(club.name)}</strong><span class="meter"><i style="width:${club.xp%100}%"></i></span></span><b>LV ${club.level}</b>`;
+  $('#player').setAttribute('aria-label',`Player profile, ${club.name}, level ${club.level}, ${club.xp} XP`);
+  $('.sound').innerHTML=icon(book.sound?'sound':'mute',20);
+  $('.sound').setAttribute('aria-label',book.sound?'Mute sound':'Enable sound');
+  $('.sound').setAttribute('aria-pressed',String(book.sound));
+  const balance=fmt(readBank().cents);
+  $('#balance').innerHTML=`<span class="coin">C</span> ${balance}`;
+  $('#balance').title=balance+' practice credits · No cash value';
+  $('#balance').setAttribute('aria-label',balance+' practice credits. Open wallet');
+  const team=getFavorite();
+  document.documentElement.style.setProperty('--favorite',team?.color || '#5545b8');
+  document.title='Football Squares · '+(routes[view]?.[1]||'Game day');
 }
-function show(title,body){
-  modal.innerHTML=`<div class="row"><h2 id="modalTitle">${title}</h2><button class="icon" aria-label="Close" data-action="close">${icon('close',22)}</button></div>${body}`
-  if(!modal.open)modal.showModal()
+function show(title,body,onAccept) {
+  pending=onAccept;
+  if(autoTimer){stopAuto();render();}
+  modal.innerHTML=`<div class="row"><h2 id="modalTitle">${title}</h2><button class="icon" aria-label="Close" data-action="close">${icon('close',22)}</button></div>${body}`;
+  if(!modal.open)modal.showModal();
+  modal.scrollTop=0;
+}
+function ask(id,question) {
+  if(modal.open)modal.close();
+  if(autoTimer){stopAuto();render();}
+  coach.open(id,question);
+}
+function menu(){
+  const links = ids=>ids.map(id=>`<button data-go="${id}">${icon(routes[id][0])}${routes[id][1]}</button>`).join('');
+  show('Club directory',`<div class="menu-list">
+    <h3>Play & compete</h3>${links(['schedule','active','season','rewards','host','room'])}
+    <h3>Your clubhouse</h3>${links(['profile','wallet','studio','locker','verify','guides'])}
+    <h3>Help & information</h3><button data-action="coach">${icon('user')}Meet the crew</button>
+    ${links(['rules','support','privacy','terms','collectibles','fantasy'])}</div>`);
 }
 function help(){
   show('How to play',`<ol class="guide">
-  <li><strong>Choose up to three squares</strong>Tap a square again to remove it. Quick pick fills any open slots. The numbers on the tiles identify your picks.</li>
-  <li><strong>Lock in to reveal the digits</strong>The home team runs across the top. The away team runs down the left. Each axis gets a shuffled set of digits from 0 to 9.</li>
-  <li><strong>Follow four simulated quarters</strong>Use the last digit of each team's total. A 17–13 score means home column 7 and away row 3. Their intersection wins that quarter. Ties at full time include overtime.</li>
-  <li><strong>Call a quarter</strong>In solo play, predict which side will score more points in the next quarter alone. Earn an extra 10 XP for each correct call at full time.</li>
-  <li><strong>Build your record</strong>Earn 25 XP per fresh board and 40 XP per quarter hit. Replay a challenge for fun. Repeats don't earn board XP.</li></ol>
-  <button class="primary" data-action="close">Got it ${icon('check')}</button>`)
+    <li><strong>Pick up to ${book.current.party?3:pickLimit(book.current.game)} squares</strong>Tap any open number or use Quick pick. Tap again to remove. Arrow keys move, Space selects.</li>
+    <li><strong>Lock in</strong>Digits 0–9 appear across the top for home and along the left for away.</li>
+    <li><strong>Read the last digits</strong>At 17–13, find home 7 and away 3. Their intersection wins that period. Play four simulated quarters, including overtime if tied.</li>
+    <li><strong>Make a quarter call</strong>Predict which team adds more points in the next quarter alone for 10 XP. A new board earns 25 XP and each direct hit adds 40 XP. Tied in Q4? Regulation and overtime each get a winner.</li>
+    </ol><p>All games are simulations. Credits and collectibles have no cash value.</p>
+    <div class="row"><button class="secondary" data-action="learn">Try an example</button><button class="primary" data-action="close">Got it ${icon('check')}</button></div>
+    <button class="textbutton" data-go="rules">Rules & scoring ${icon('next')}</button>`);
 }
-const seats=['#c1fc55','#83d4ff','#ff9571','#d2adff']
-const partyPicks=()=>party?.players[party.turn]?.picks || game.picks
-const seatOf=i=>party?.players.findIndex(p=>p.picks.includes(i))??-1
-const inProgress=()=> game.phase!=='final' && (game.picks.length>0||party?.players.some(p=>p.picks.length))
+function markerMenu(target=null){
+  if(!changing()||book.current.party)return;
+  const {game,config}=book.current;
+  const valid=game.picks.includes(target);
+  const list=listMarkers(), id=valid?config.markers[target]:config.next||getEquipped();
+  show(valid?'Marker for #'+label(target):'Choose a marker',`<p>${valid?'Only this pick will change.':'Select a pick to style it individually, or set a marker for all picks in the studio.'}</p>
+    ${game.picks.length?`<div class="options">${game.picks.map(i=>`<button data-action="one" data-id="${i}" aria-pressed="${target===i}">#${label(i)}</button>`).join('')}</div>`:''}
+    <div class="choose-markers">${list.map((m,n)=>`<button data-action="use" data-id="${n}" aria-pressed="${id===m.id}">${markerHTML(m.id,54)}${esc(m.name)}</button>`).join('')}</div>
+    ${hasSignature()?'':'<button class="secondary" data-go="studio" data-arg="onboarding">Make a free signature</button>'}
+    <button class="primary" data-action="markerStudio">${icon('studio')} Open marker studio</button>`);
+  assignSquare=valid?target:null;
+}
+function applyMarker(id){
+  const {config,game}=book.current;
+  if(assignSquare!==null && game.picks.includes(assignSquare)) config.markers[assignSquare]=id;
+  else {
+    config.next=id;
+    for(const i of game.picks) config.markers[i]=id;
+  }
+  assignSquare=null;
+  modal.close(); persist(); go('board'); coach.notify('equip'); toast('Square marker selected');
+}
 function partyMenu(){
-  show('Game night',`<p>Two to four players take turns on this device. Each picks up to three unclaimed squares. The first seat earns profile XP.</p>
-   <div class="names">${seats.map((color,i)=>`<label><b style="color:${color}">Seat ${i+1}</b><input maxlength="16" autocomplete="off" placeholder="${i<2?'Nickname':'Optional'}" value="${i===0?club.name.slice(0,16):i===1?'Guest':''}"></label>`).join('')}</div>
-   <p id="partyNote" role="status">${inProgress()?'This replaces your current picks. ':''}The current matchup stays the same.</p>
-   <button class="primary" data-action="host">Start group game ${icon('next')}</button>`)
+  show('Game night',`<p>2–4 players take turns here. Each picks up to three unclaimed squares. Seat 1 earns XP and 5 practice credits per teammate.</p>
+    <div class="names">${seatColors.map((color,i)=>`<label><b style="color:${color}">Seat ${i+1}</b><input maxlength="16" autocomplete="off" placeholder="${i<2?'Nickname':'Optional'}" value="${i===0?esc(club.name.slice(0,16)):i===1?'Guest':''}"></label>`).join('')}</div>
+    <p id="partyNote" role="status">New quick game · No entry cost. Your current board stays in My boards.</p>
+    <button class="primary" data-action="host">Start group game ${icon('next')}</button>`);
 }
-function host(){
-  const names=[...modal.querySelectorAll('input')].map(el=>el.value.trim())
-  const next=names[0]&&names[1]&&createParty(names.filter(Boolean))
-  if(!next){
-    $('#partyNote').textContent='Enter different nicknames in seats 1 and 2. Use letters, numbers, spaces, hyphens or underscores.'
-    return
+function startParty(){
+  const names=[...modal.querySelectorAll('input')].map(el=>el.value.trim());
+  const party=names[0]&&names[1]&&createParty(names.filter(Boolean));
+  if(!party){
+    $('#partyNote').textContent='Enter different nicknames in seats 1 and 2. Use letters, numbers, spaces, hyphens or underscores.';
+    return;
   }
-  modal.close()
-  newBoard(seed(),game.match)
-  party=next
-  persist();render()
+  useBoard(createSession(randomSeed(),book.current.game.match,null,0,null,party));
+  recordActivity('group',boardKey(book.current.game));coach.notify('joined');
 }
-function scorecard(){
-  if(!party)return ''
-  return `<section class="surface panel group"><div class="row"><h2>${game.phase==='picking'?'Group picks':'Standings'}</h2><span class="eyebrow">${party.players.length} players</span></div>
-  ${standings(party,game.quarters).map(p=>`<div class="seat" style="--seat:${seats[p.seat]}"><b>${p.name}</b><span>${p.picks.map(label).join(' · ')||'—'}</span><strong>${game.phase==='picking'?p.seat===party.turn?'Picking':p.seat<party.turn?'Ready':'Next':p.hits+' hit'+(p.hits===1?'':'s')}</strong></div>`).join('')}</section>`
+function matches(){
+  show('Choose a matchup',`<p>Play a quick simulation. Unfinished games stay in My boards.</p><div class="matches">${teams.map(({home,away},i)=>`<button data-action="match" data-id="${i}">${crest(home)}<span>${home.city} ${home.name}<small>vs ${away.city} ${away.name}</small></span>${crest(away)}${icon('next')}</button>`).join('')}</div>
+  <button class="primary" data-go="schedule">${icon('schedule')} 2026 weekly schedule</button>
+  <button class="textbutton" data-go="active">Return to a saved board</button>`);
 }
-function lockIn(){
-  if(party){
-    party=partyNext(party)
-    if(party.turn<party.players.length){
-      cursor=0;persist();render()
-      show('Pass the device',`<p>${party.players[party.turn].name}, choose your squares. Other players’ picks are marked with their seat numbers.</p><button class="primary" data-action="ready">My turn ${icon('next')}</button>`)
-      return
-    }
-    game={...game,picks:[...party.players[0].picks]}
+function useBoard(s){
+  if(busy)return;
+  cursor=0; resetFocus();selectBoard(book,s);seal(s);persist();go('board');
+  if(!s.game.picks.length)coach.notify('pregame');
+}
+function newBoard(seed,match,rival=null){
+  const f=getFixture(rival?.fixture);
+  const same=all().find(s=>s.game.seed===seed&&s.game.match===match&&s.game.phase!=='final');
+  const create=()=>useBoard(createSession(seed,match,f,0,rival));
+  // An accepted challenge uses exactly the sender’s pick limit.
+  if(!same || !progress(same))return create();
+  if(!rival || same.game.phase==='playing'){
+    useBoard(same);toast('Resumed your saved game.');return;
   }
-  game=lock(game);persist();render();playTone(320,true)
-  if(innerWidth<=760)window.scrollTo(0,0)
-  toast('Digits revealed · Your picks are locked')
+  show('Same matchup',`<p>This challenge uses your current draw. Replace your unfinished picks with a fresh start?</p><button class="primary" data-action="accept">Start the challenge</button>`,create);
 }
-function updateParty(next){
-  party=next;persist();render()
-}
-function matchup(){
-  show('Choose a matchup',`<p>${game.phase==='final'?'Play a new simulation.':'Starting a new matchup replaces your current board.'}</p><div class="matches">${teams.map(({home,away},i)=>`<button data-action="match" data-id="${i}">${crest(home)}<span>${home.city} ${home.name}<small>vs ${away.city} ${away.name}</small></span>${crest(away)}${icon('next')}</button>`).join('')}</div>`)
-}
-function newBoard(s,m,challenger){
-  const start=()=>{
-    party=null;calls=[];game=createGame(s,m);rival=readRival(challenger);cursor=0;activeQuarter=-1;award=0
-    persist();navigate('board')
+function onPlay(f){
+  const found=all().find(s=>s.config.fixture===f.id);
+  if(found && found.game.phase!=='final') {
+    if (!found.game.picks.length && found.game.phase==='picking' && found.config.tier!==(f.tier||0))
+      return useBoard(createSession(f.seed,f.match,f,f.tier,null,null,!!f.tier && getRewards().vip));
+    useBoard(found);toast('Resumed your saved matchup');return;
   }
-  if(view!=='board' && game.seed===s && game.match===m && !challenger && !game.picks.length){navigate('board');return}
-  if(view!=='board' && inProgress()){
-    show('Switch boards?',`<p>Your unfinished board will be replaced.</p><button class="primary" data-action="accept">Switch boards</button>`)
-    pending=start
-  } else start()
-}
-let pending=null
-function checkLink(){
-  if(!location.hash.startsWith('#challenge=')) return
-  invite=readChallenge()
-  history.replaceState(null,'',location.pathname+location.search)
-  if(!invite || !invite.picks.length){toast('This challenge link is incomplete.');return}
-  stopAuto()
-  const {home,away}=teams[invite.match]
-  const incoming=invite
-  show('Friend challenge',`<p><strong>${incoming.name}</strong> invited you to play ${home.city} vs ${away.city}. Choose your own squares to compare results on the same simulation.</p>
-  ${inProgress()?'<p>This replaces your current picks.</p>':''}
-  <button class="primary" data-action="accept">Accept challenge ${icon('next')}</button>`)
-  pending=()=>{view='board';newBoard(incoming.seed,incoming.match,incoming)}
-}
-async function share(){
-  if(!game.picks.length || game.phase==='picking')return
-  stopAuto()
-  const url=await shareGame(game,club)
-  show('Challenge a friend',`<p>Send this link to play the same matchup and compare hits. It includes your nickname and picks. Each player keeps an independent local record.</p><input readonly id="link" aria-label="Challenge link"><button class="primary" data-action="copy">Copy link ${icon('share')}</button>`)
-  $('#link').value=url
-  $('#link').select()
-}
-function teamBlock(team,side){
-  return `<div class="team ${side}">${crest(team)}<div><span>${team.city}</span><strong>${team.name}</strong></div></div>`
-}
-function scoreboard(){
-  const {home,away}=teams[game.match], q=game.quarters[activeQuarter]||game.quarters.at(-1)
-  return `<section class="scoreboard" aria-label="Matchup" style="--home:${home.color};--away:${away.color}">
-  <button class="matchmenu" data-action="matches">${game.phase==='picking'?'Choose matchup':'New matchup'} ${icon('down',14)}</button>
-  <div class="teams">${teamBlock(home,'home')}
-    <div class="points" aria-live="polite"><span>${q?.home??0}</span><i>:</i><span>${q?.away??0}</span></div>
-    ${teamBlock(away,'away')}
-  </div>
-  <div class="status"><i></i>${activeQuarter>=0?'Replay Q'+(activeQuarter+1):game.phase==='picking'?'Pre-game':game.phase==='final'?'Final':q?'End of Q'+game.quarters.length:'Kickoff'}<em></em>Simulation</div></section>`
-}
-function grid(){
-  const {home,away}=teams[game.match]
-  const focus=game.quarters[activeQuarter]||game.quarters.at(-1)
-  const row=focus?Math.floor(focus.index/10):-1, col=focus?focus.index%10:-1
-  const locked=game.phase!=='picking'
-  let cells=`<span class="axis corner" aria-hidden="true">${icon(locked?'board':'lock',14)}</span>`
-  for(let i=0;i<10;i++)cells+=`<span class="axis x ${col===i?'target':''}">${game.homeDigits[i]??'?'}</span>`
-  for(let i=0;i<100;i++){
-    const x=i%10,y=Math.floor(i/10),picked=partyPicks().includes(i),seat=seatOf(i),winner=focus?.index===i
-    if(!x)cells+=`<span class="axis y ${row===y?'target':''}">${game.awayDigits[y]??'?'}</span>`
-    const result=game.quarters.flatMap((q,n)=>q.index===i?['Q'+(n+1)]:[]).join(', ')
-    const desc=locked?`, home ${game.homeDigits[x]}, away ${game.awayDigits[y]}`:''
-    cells+=`<button class="tile${picked?' picked':''}${winner?' winner':''}${x===col||y===row?' line':''}${result?' past':''}"
-      ${seat>=0?`style="--seat:${seats[seat]}" data-seat="${seat+1}"`:''}
-      data-action="pick" data-id="${i}" aria-label="Square ${i+1}${seat>=0?', '+party.players[seat].name:''}${desc}${result?', won '+result:''}" aria-pressed="${picked}" tabindex="${cursor===i?0:-1}">${label(i)}</button>`
+  if(found || alreadyPlayed(f)){
+    show('Replay this game?',`<p>The same scores and digits will play again for free. The first result keeps its points and credits.</p>
+      <button class="primary" data-action="accept">Replay for practice</button>
+      ${found?'<button class="secondary" data-action="resume" data-id="'+all().indexOf(found)+'">View final board</button>':''}`,
+      ()=>useBoard(createSession(f.seed,f.match,f)));
+    return;
   }
-  return `<section class="surface field" style="--home:${home.color};--away:${away.color}">
-    <div class="row fieldhead"><h1>${locked?'Game board':'Pick your squares'}</h1><button class="textbutton" data-action="help">${icon('help',16)} How to play</button></div>
-    <div class="fieldbody"><div class="homeaxis">${home.abbr} · Home</div>
-    <div class="matrix"><div class="awayaxis">${away.abbr} · Away</div>
-    <div class="tiles" role="group" aria-label="100 squares. Use arrow keys to move and Space to select.">${cells}</div></div></div>
-    <div class="legend"><span><i></i>${locked?'Square':'Available'}</span><span><i></i>${party?'Player pick':'Your pick'}</span><span><i></i>Quarter winner</span></div>
-    </section>`
+  useBoard(createSession(f.seed,f.match,f,f.tier,null,null,!!f.tier && getRewards().vip));
 }
-function quarterCall(){
-  if(party || game.phase==='picking')return ''
-  const n=game.quarters.length
-  const {home,away}=teams[game.match]
-  const total=calls.slice(0,n).filter(Boolean).length
-  const correct=correctCalls(game.quarters,calls)
-  if(n===4)return total?`<span class="calls-result">Quarter calls · ${correct} / ${total} correct</span>`:''
-  return `<div class="calls"><div class="row"><strong>Who scores more in Q${n+1}?</strong><span>+10 XP</span></div>
-    <div class="options">${[home.abbr,'Tie',away.abbr].map((name,i)=>`<button data-action="predict" data-id="${i}" aria-pressed="${calls[n]===['home','tie','away'][i]}">${name}</button>`).join('')}</div>
-    <small>${total?correct+' of '+total+' correct · ':''}Optional · This quarter only</small></div>`
-}
-function sidebar(){
-  const picking=game.phase==='picking', final=game.phase==='final', n=partyPicks().length
-  const {home,away}=teams[game.match]
-  const slots=Array.from({length:3},(_,slot)=>{
-    const i=partyPicks()[slot]
-    if(i===undefined)return '<span class="slot empty">–</span>'
-    return picking?`<button class="slot" aria-label="Remove square ${i+1}" data-action="pick" data-id="${i}">${label(i)}${icon('close',14)}</button>`:
-      `<span class="slot ${hits([i])?'hit':''}">${label(i)}<small>${game.homeDigits[i%10]} · ${game.awayDigits[Math.floor(i/10)]}</small></span>`
-  }).join('')
-  const q=game.quarters[activeQuarter]||game.quarters.at(-1)
-  const report=text=>text.replaceAll('Home',home.name).replaceAll('Away',away.name)
-  const summary=final?`<div class="summary">${icon('cup',30)}<div><h2>${party?party.players[0].name+' · ':''}${hits(game.picks)} of 4 quarters won</h2>
-  <span>${award?'+'+award+' XP earned':'Replay complete'}${rival?' · '+rival.name+' won '+hits(rival.picks):''}</span></div></div>`:''
-  const controls=picking?`<div class="row"><button class="secondary" data-action="quick" ${n===3?'disabled':''}>${icon('shuffle')} Quick pick</button><button class="clear" data-action="clear" ${!n?'disabled':''}>Clear</button></div>
-  <button class="primary" data-action="lock" ${!n?'disabled':''}>${icon('lock')} ${party&&party.turn+1<party.players.length?'Pass to next player':'Lock in '+(n===1?'pick':'picks')}</button>`:
-  `<button class="primary" data-action="${final?'matches':'advance'}">${final?'Play again':'Play quarter '+(game.quarters.length+1)} ${icon('next')}</button>
-   <div class="row"><button class="secondary" data-action="share">${icon('share',16)} Challenge</button>
-   ${final?'<button class="secondary" data-action="lounge">Lounge</button>':`<button class="secondary" data-action="auto">${autoTimer?'Pause':'Auto play'}</button>`}</div>`
-  const feed=`<section class="surface panel"><div class="row"><h2>Game log</h2><span class="eyebrow">${home.abbr} / ${away.abbr}</span></div>
-   ${q?`<p class="call"><strong>${report(q.headline)}</strong> ${report(q.detail)}</p>`:'<p>Digits revealed. Play the first quarter to find the winning square.</p>'}
-   <div class="log">${game.quarters.map((r,i)=>`<button data-action="replay" data-id="${i}" aria-pressed="${q===r}"><b>Q${i+1}</b><span>${r.home} – ${r.away}</span><span>#${label(r.index)}</span><b>${seatOf(r.index)>=0?'Seat '+(seatOf(r.index)+1):r.hit?'Hit':'Miss'}</b></button>`).join('')}</div></section>`
-  return `<aside class="side"><section class="surface panel">${summary}
-   <div class="row"><h2>${party?(party.players[party.turn]?.name||party.players[0].name)+'’s picks':'Your picks'}</h2><span class="count">${n} / 3</span></div>
-   ${rival?`<p>Challenge from <strong>${rival.name}</strong></p>`:''}
-   <div class="slots">${slots}</div>
-   <p>${picking?'Choose 1–3 squares. Lock in to reveal the home and away digits.':'Digits under each pick show home first, then away.'}</p>${quarterCall()}${controls}
-  </section>
-  ${scorecard()}
-  ${picking&&!party&&!rival?`<button class="invite groupstart" data-action="party">${icon('user',25)}<span><strong>Game night</strong>2–4 players on this device</span>${icon('next')}</button>`:''}
-  ${picking?`<section class="surface panel explain"><div class="row"><h2>How to win</h2>${icon('cup',24)}</div>
-  <p>Match the last digit of both scores at the end of a quarter.</p>
-  <div class="example"><div><span>${home.abbr}</span>1<b style="color:${home.color}">7</b></div><div><span>${away.abbr}</span>1<b style="color:${away.color}">3</b></div>${icon('next')}<div><span>Winning digits</span>7 · 3</div></div>
-  <div class="earn">${icon('bolt')} 25 XP per board &nbsp; +40 XP per hit</div></section>`:feed}
-  <button class="invite" data-action="lounge">${icon('lounge',27)}<span><strong>Sports lounge</strong>Daily goals and friend challenges</span>${icon('next')}</button></aside>`
+function statement(s){
+  if(!s.config.tier || s.game.phase!=='final')return null;
+  return settle(s.game,terms(s.config.tier),[{picks:s.game.picks,vip:s.config.vip}],s.config.fill);
 }
 function render(){
-  main.innerHTML=scoreboard()+`<div class="layout">${grid()}${sidebar()}</div>`
+  if(view!=='board')return;
+  const s=book.current;
+  main.innerHTML=boardHTML({...s,fixture:fixture(),auto:!!autoTimer,cursor,activeQuarter,pattern,regulation,statement:statement(s)});
 }
-function stopAuto(){clearInterval(autoTimer);autoTimer=null}
-function navigate(next){
-  cleanup?.();cleanup=null;stopAuto()
-  clearTimeout(toastTimer);$('#notice').textContent=''
-  view=next;header()
-  if(next==='board') render()
-  if(next==='arcade')cleanup=mountArcade(main,{best:club.best,onResult(id,score){
-    const xp=recordArcade(club,id,score);header();toast('Round complete · +'+xp+' XP')
-  }})
-  if(next==='lounge'||next==='profile')cleanup=mountClub(main,{view,game,teams,club,onPlay:newBoard,onChange:header})
-  window.scrollTo(0,0)
-  main.focus({preventScroll:true})
-}
-function advanceQuarter(){
-  if(game.phase!=='playing'||modal.open||document.hidden)return
-  const next=advance(game)
-  activeQuarter=-1;game=next
-  const last=game.quarters.at(-1)
-  const seat=seatOf(last.index)
-  if(game.phase==='final'){
-    stopAuto()
-    award=recordGame(club,game,rival,calls);header()
+function markerUsed(s,after=false){
+  const tally=new Map();
+  for (const i of s.game.picks){
+    const id=s.config.markers[i];
+    if(!id)continue;
+    const stat=tally.get(id)||{squares:0,games:after?1:0,wins:0};
+    if(after)stat.wins+=periodResults(s.game).filter(p=>p.hits[0].index===i).length;
+    else stat.squares++;
+    tally.set(id,stat);
   }
-  persist();render()
-  playTone(last.hit?520:280,last.hit||seat>=0)
-  toast(`Q${game.quarters.length} · ${last.home} – ${last.away} · Square ${label(last.index)}${seat>=0?' · '+party.players[seat].name+' wins!':last.hit?' · You hit!':''}`)
-  if((last.hit||seat>=0) && !matchMedia('(prefers-reduced-motion: reduce)').matches){
-    for(let i=0;i<46;i++){
-      const bit=document.createElement('i')
-      bit.className='confetti'
-      bit.style.cssText=`left:${Math.random()*100}%;animation-delay:${Math.random()*.5}s;background:${['#c1fc55','#63caff','#ff9765'][i%3]}`
-      document.body.append(bit);setTimeout(()=>bit.remove(),2400)
-    }
-  }
+  for (const [id,stat] of tally)recordMarkerUse(id,stat);
 }
-function select(i){
-  cursor=i
+
+function update(next,party=false){
+  const s=book.current;
+  const before=currentPicks();
+  if(party)s.party=next;
+  else {
+    s.game=next;
+    for(const i of before)if(!next.picks.includes(i))delete s.config.markers[i];
+    for(const i of next.picks)s.config.markers[i] ||= s.config.next||getEquipped();
+  }
+  if(!before.length && currentPicks().length)coach.notify('first-pick');
+  persist();render();playTone(currentPicks().length>before.length?570:320);
+}
+function pick(i){
+  const {game,party}=book.current;
+  cursor=i;
   if(game.phase!=='picking'){
-    const q=game.quarters.findIndex(g=>g.index===i)
-    if(q!==-1){stopAuto();activeQuarter=q;render()}
-    toast(`Square ${label(i)} · Home ${game.homeDigits[i%10]} · Away ${game.awayDigits[Math.floor(i/10)]}`)
-    return
+    const n=game.quarters.findIndex(g=>g.index===i||g.regulation?.index===i);
+    if(n!==-1){stopAuto();resetFocus();activeQuarter=n;regulation=game.quarters[n].regulation?.index===i;render();}
+    toast(`Square ${label(i)} · Home ${game.homeDigits[i%10]} · Away ${game.awayDigits[Math.floor(i/10)]}`);
+    return;
   }
   if(party){
-    const next=partyToggle(party,i)
-    if(next===party){toast(seatOf(i)>=0?'Another player has this square.':'Remove a square to make room.');return}
-    updateParty(next);playTone();return
+    const next=partyToggle(party,i);
+    if(next===party){toast(party.players.some(p=>p.picks.includes(i))?'Another player has this square.':'Remove a pick to make room.');return;}
+    update(next,true);return;
   }
-  const next=toggle(game,i)
-  if(next===game){toast('Remove one of your three picks to choose another.');return}
-  game=next;persist();render();playTone(game.picks.includes(i)?570:320)
+  const next=toggle(game,i);
+  if(next===game){toast('Remove a pick to make room.');return;}
+  update(next);
 }
-const actions = {
-  board:()=>navigate('board'),lounge:()=>navigate('lounge'),arcade:()=>navigate('arcade'),profile:()=>navigate('profile'),
-  help,matches:matchup,match:i=>{modal.close();newBoard(seed(),i)},
-  close:()=>modal.close(),accept:()=>{modal.close();pending?.();pending=null},
-  sound:()=>{sound=!sound;header();persist();playTone()},
-  pick:select,
+function review(){
+  const s=book.current;
+  if(!changing() || !s.config.tier) return lockIn();
+  const rules=terms(s.config.tier);
+  if(rules.vipOnly && !getRewards().vip){
+    show('VIP practice board',`<p>Choose a free season pass first, or play a standard tier. No purchase is required.</p><button class="primary" data-go="season">View free passes</button>`);return;
+  }
+  const cost=s.config.tier*s.game.picks.length;
+  const enough=readBank().cents>=cost*100;
+  show('Confirm practice entry',`<p><strong>${info(s)}</strong> · ${s.game.picks.map(i=>'#'+label(i)).join(', ')}</p>
+    ${receiptHTML(s)}
+    <p>${s.game.picks.length} × ${s.config.tier} = <b>${cost} practice credits</b>. You have ${fmt(readBank().cents)}. Locking fixes these picks. Credits are free and have no cash value.</p>
+    ${enough?`<button class="primary" data-action="accept">Lock for ${cost} credits</button>`:'<button class="primary" data-go="wallet">Free refill</button>'}
+    <button class="textbutton" data-go="terms">Terms of play</button>`,lockIn);
+}
+async function lockIn(){
+  const s=book.current;
+  if(busy||!changing()||!currentPicks().length)return;
+  if(s.party){
+    s.party=partyNext(s.party);
+    if(s.party.turn<s.party.players.length){
+      cursor=0;persist();render();
+      show('Pass the device',`<p>${esc(s.party.players[s.party.turn].name)}, choose your squares. Other players’ picks are marked with seat numbers.</p><button class="primary" data-action="ready">My turn ${icon('next')}</button>`);
+      return;
+    }
+    s.game={...s.game,picks:[...s.party.players[0].picks]};
+  }
+  s.config.vip=getRewards().vip;
+  if(s.config.tier){
+    busy=true;
+    try { await enter(s.game,s.config,info(s)); }
+    catch(error){toast(error.message);return;}
+    finally {busy=false;}
+  }
+  s.game=lock(s.game);
+  markerUsed(s);persist();header();render();playTone(320,true);
+  if(innerWidth<=760)window.scrollTo(0,0);
+  toast('Digits revealed · Your picks are locked');
+  coach.notify('locked');
+}
+function confetti(){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  for(let i=0;i<40;i++){
+    const bit=document.createElement('i');
+    bit.className='confetti';
+    bit.style.cssText=`left:${Math.random()*98}%;animation-delay:${Math.random()*.5}s;background:${['#ffca61','#8265d7','#ec6a40'][i%3]}`;
+    document.body.append(bit);setTimeout(()=>bit.remove(),2400);
+  }
+}
+async function settleFinal(s){
+  const {game,config,party}=s;
+  if(config.tier)await pay(game,config,statement(s),info(s));
+  if(party && s.bonus)await awardBonus('party:'+boardKey(game),s.bonus,'Game night · '+party.players.length+' seats');
+}
+function finish(s){
+  const {game,party,rival,calls,config}=s;
+  s.award=recordGame(club,withFixture(s),rival,calls);
+  s.earned=recordSeason(game,scheduled(s),{groupSize:party?.players.length||1,club,tier:config.tier});
+  markerUsed(s,true);
+  if(party && s.award)s.bonus=groupBonus(party.players.length);
+  // Save and show the final before waiting on the cross-tab ledger lock.
+  // An interrupted write can be completed exactly once after a reload.
+  persist();render();
+}
+async function advanceQuarter(){
+  const s=book.current;
+  if(busy||s.game.phase!=='playing'||$('dialog[open]')||document.hidden||view!=='board')return;
+  resetFocus();s.game=advance(s.game);
+  const {game,party}=s;
+  const last=game.quarters.at(-1), seat=party?.players.findIndex(p=>p.picks.includes(last.index))??-1;
+  let note;
+  if(game.phase==='final'){
+    stopAuto();busy=true;
+    try { finish(s);await settleFinal(s); }
+    catch(error){note=error.message;}
+    finally{busy=false;}
+    header();
+  }
+  const regulationSeat=party?.players.findIndex(p=>p.picks.includes(last.regulation?.index))??-1;
+  const won=last.hit||seat>=0||game.picks.includes(last.regulation?.index)||regulationSeat>=0;
+  persist();render();playTone(won?520:280,won);
+  toast(note||`${last.regulation?'Q4 #'+label(last.regulation.index)+' · OT':'Q'+game.quarters.length} · ${last.home} – ${last.away} · Square ${label(last.index)}${seat>=0?' · '+party.players[seat].name+' wins!':last.hit?' · You hit!':''}`);
+  coach.notify(game.phase==='final'?'final':'quarter');
+  if(won)confetti();
+}
+async function share(){
+  const s=book.current;
+  if(!s.game.picks.length || changing())return;
+  const url=await shareGame(withFixture(s),club);
+  show('Challenge a friend',`<p>The link includes your nickname and picks. Send it only to people you trust. Each player plays the same simulation independently.</p>
+    <input readonly id="link" aria-label="Challenge link"><button class="primary" data-action="copy">Copy link ${icon('share')}</button>
+    <button class="textbutton" data-go="host">Want a live group board? Host a room</button>`);
+  $('#link').value=url; $('#link').select();
+}
+function openChallenge(){
+  const r=readChallenge();
+  history.replaceState(null,'',location.pathname+location.search);
+  if(!r){toast('This challenge link is incomplete.');return;}
+  const {home,away}=getFixture(r.fixture)||teams[r.match];
+  show('Friend challenge',`<p><strong>${esc(r.name)}</strong> invited you to play ${home.name} vs ${away.name}. Choose your own squares to compare results on the same simulation.</p>
+    <button class="primary" data-action="accept">Accept challenge ${icon('next')}</button>`,
+    ()=>newBoard(r.seed,r.match,r));
+}
+function coachState(){
+  const s=book.current, room=['room','host'].includes(view)?roomContext:null;
+  const f=room?getFixture(room.fixture):fixture();
+  const game=room?.game||(s.party && changing()?{...s.game,picks:currentPicks()}:s.game);
+  return {view,club,game,...(room?.match||match()),rewards:getRewards(),week:f?.week,partySize:room?.count??s.party?.players.length??1,
+    credits:readBank().cents/100,markerName:listMarkers().find(m=>m.id===getEquipped())?.name,
+    roomsEnabled,pickLimit:room?(room.pickLimit??Math.min(room.cap || 5,room.players?.[room.me]?.vip?10:5)):(s.party?3:pickLimit(game)),tier:room?.rules?.tier??s.config.tier,rules:room?'community':'house',fill:room?.fill??s.config.fill,
+    round:f?.round||'',vip:getRewards().vip,results:periodResults(game,f?.round)};
+}
+async function roomFinish(r){
+  if(!r?.id||r.turn!==4||!r.bonus)return;
+  const credited=await awardBonus('room:'+r.id,r.bonus,'Room huddle · '+r.count+' players');
+  if(!credited.repeated){toast('+'+fmt(r.bonus)+' huddle credits');coach.notify('final');header();}
+}
+function go(next,arg,fromLink=false){
+  if(!Object.hasOwn(routes,next)||next==='more'||busy)return;
+  if(modal.open)modal.close();
+  coach?.close();cleanup?.();cleanup=null;stopAuto();
+  clearTimeout(toastTimer);$('#notice').textContent='';
+  view=next;
+  if(!fromLink && location.hash!=='#'+next)history.pushState(null,'','#'+next);
+  header(); main.dataset.view=next;
+  const s=book.current;
+  const shared={view,club,go,toast,ask,onChange:header};
+  if(next==='board')render();
+  else if(next==='support'||next==='fantasy')cleanup=mountSupport(main,shared);
+  else if(next==='arcade')cleanup=mountArcade(main,{best:club.best,onResult(id,score){
+    const xp=recordArcade(club,id,score);
+    const activity=recordActivity('arcade',id+':'+club[id]);
+    if(activity.orange)awardBonus('arcade:'+Math.floor(Date.now()/86400000),1000,'First arcade round today','Arcade bonus').then(header);
+    header();toast('Round complete · +'+xp+' XP'+(activity.orange?' · +10 practice credits':''));coach.notify('arcade');
+  }});
+  else if(next==='lounge'||next==='profile')cleanup=mountClub(main,{...shared,game:withFixture(s),teams,onPlay:newBoard,
+    onShare:g=>recordActivity('share',boardKey(g)),
+    extras:()=>extras({view,club,boards:visible(),rooms:roomSummary(),rewards:getRewards(),team:getFavorite(),balance:readBank().cents})});
+  else if(['schedule','season','rewards'].includes(next))cleanup=mountSeason(main,{...shared,onPlay,active:active()});
+  else if(['studio','locker'].includes(next)) {
+    cleanup=mountStudio(main,{...shared,start:arg,vip:getRewards().vip,team:getFavorite(),getSound:()=>book.sound,
+      onChange:(kind,id)=>{
+        if(kind==='marker' && id)recordActivity('marker',id);
+        const current=getEquipped();
+        if(lastMarker!==current){
+          lastMarker=current; delete s.config.next;
+          if(changing()&&!s.party)for(const i of s.game.picks)s.config.markers[i]=current;
+          persist();coach.notify('equip');
+        }
+        header();
+      },select:arg==='select'?applyMarker:undefined});
+  }
+  else if(next==='host'||next==='room'){
+    const invite=arg||roomInvite;
+    if(next==='room')roomInvite=null;
+    cleanup=mountCommunity(main,{...shared,game:s.game,teams,grid,invite,enabled:roomsEnabled,
+      onFinish:roomFinish,onContext:r=>{
+        const old=roomContext;
+        roomContext=r;
+        if(r && r.turn!==old?.turn && r.turn)coach.notify(r.turn===4?'final':'quarter');
+        else if(r?.locked && !old?.locked)coach.notify('locked');
+      },
+      onEvent:(event,id)=>{recordActivity(event==='host'?'host':event==='share'?'share':'group',id);coach.notify(event);}});
+  }
+  else cleanup=mountGuide(main,{...shared,book,boards:visible(),show,statement,rooms:roomSummary(),resume:useBoard,header});
+  window.scrollTo(0,0);
+  main.focus({preventScroll:true});
+}
+function route(initial=false){
+  const hash=location.hash;
+  if(hash==='#main'){main.focus();return;}
+  if(hash.startsWith('#challenge=')){
+    if(initial)go('board',undefined,true);
+    return openChallenge();
+  }
+  if(hash.startsWith('#room=')){
+    roomInvite=parseInvite(hash);
+    history.replaceState(null,'',location.pathname+location.search+'#room');
+    go('room',undefined,true);
+    if(!parseInvite(hash))toast('This invitation is incomplete.');
+    return;
+  }
+  if(hash.startsWith('#locker='))return go('locker',undefined,true);
+  if(/^#studio\/(signature|color|drawing|prompt|animated|gallery|house|onboarding)$/.test(hash))return go('studio',hash.slice(8),true);
+  const legacy=new URLSearchParams(location.search).get('legacy');
+  if(!hash && ['host','locker','verify','season'].includes(legacy)){
+    history.replaceState(null,'',location.pathname+'#'+legacy);
+    go(legacy,undefined,true);
+    show('This link belongs to an earlier version',`<p>Old profiles, host settings and results are unavailable here. This page shows the current game on this device. For a private room, ask the host for a fresh invitation.</p><button class="primary" data-action="close">Open ${routes[legacy][1]}</button>`);
+    return;
+  }
+  const page=hash.slice(1);
+  go(Object.hasOwn(routes,page)&&page!=='more'?page:'board',undefined,true);
+}
+
+const actions={
+  ...Object.fromEntries(['board','lounge','arcade','profile','locker','schedule','studio','verify','active','wallet'].map(v=>[v,()=>go(v)])),
+  more:menu,help,matches,match:i=>useBoard(createSession(randomSeed(),i)),coach:()=>ask(),
+  close:()=>modal.close(),accept:()=>{const fn=pending;pending=null;modal.close();fn?.();},
+  sound:()=>{book.sound=!book.sound;header();persist();playTone();},
+  resume:i=>useBoard(all()[i]),
+  markers:()=>markerMenu(),one:i=>markerMenu(i),use:i=>applyMarker(listMarkers()[i].id),
+  markerStudio:()=>go('studio','select'),
+  rooms:()=>go(roomSummary().length?'room':'host'),
+  party:partyMenu,host:startParty,ready:()=>{modal.close();window.scrollTo(0,0);},
+  pick,lock:review,receipt:()=>show('Practice breakdown',receiptHTML(book.current,statement(book.current))),
+  learn:()=>show('Read a winning score',example()),
+  explain:()=>ask('coach101','17–13'),
+  patterns:()=>ask('flags','How do Green points work?'),
   predict:i=>{
-    const value=['home','tie','away'][i], n=game.quarters.length
-    calls[n]=calls[n]===value?null:value
-    persist();render()
+    const {game,calls}=book.current,n=game.quarters.length;
+    const answer=['home','tie','away'][i];
+    calls[n]=calls[n]===answer?null:answer;persist();render();
   },
-  party:partyMenu,host,ready:()=>{modal.close();window.scrollTo(0,0)},
-  quick:()=>{if(party)return updateParty(partyQuick(party,game.seed));game=quickPick(game);persist();render();playTone(420,true)},
-  clear:()=>{if(party)return updateParty(partyClear(party));game={...game,picks:[]};persist();render()},
-  lock:lockIn,
-  advance:()=>{stopAuto();advanceQuarter()},
+  quick:()=>{
+    const {game,party}=book.current;
+    if(party)return update(partyQuick(party,game.seed),true);
+    update(quickPick(game));
+  },
+  clear:()=>{
+    const {game,party}=book.current;
+    if(party)return update(partyClear(party),true);
+    update({...game,picks:[]});
+  },
+  advance:()=>{stopAuto();advanceQuarter();},
   auto:()=>{
-    if(autoTimer)stopAuto()
-    else {autoTimer=setInterval(advanceQuarter,3100);advanceQuarter()}
-    render()
+    if(autoTimer)stopAuto();
+    else {autoTimer=setInterval(advanceQuarter,3100);advanceQuarter();}
+    render();
   },
-  replay:i=>{stopAuto();activeQuarter=i;render()},
+  replay:i=>{
+    stopAuto();resetFocus();
+    activeQuarter=Math.min(i,3);
+    regulation=i===3&&!!book.current.game.quarters[3]?.regulation;
+    render();
+  },
+  pattern:i=>{stopAuto();pattern=Object.keys(patterns)[i];render();},
+  reg:()=>{regulation=true;render();},ot:()=>{regulation=false;render();},
   share,
   copy:async()=>{
-    try{await navigator.clipboard.writeText($('#link').value);modal.close();toast('Challenge link copied')}
-    catch{$('#link').select();$('#modalTitle').textContent='Copy the selected link'}
+    try{
+      await navigator.clipboard.writeText($('#link').value);
+      recordActivity('share',boardKey(book.current.game));
+      modal.close();toast('Challenge link copied');
+    }catch{$('#link').select();$('#modalTitle').textContent='Copy the selected link';}
   }
-}
+};
 document.addEventListener('click',e=>{
-  const btn=e.target.closest('button[data-action]')
-  if(!btn)return
-  const {action,id}=btn.dataset
-  if(!Object.hasOwn(actions,action))return
-  if(['matches','help','share'].includes(action)&&autoTimer){stopAuto();render()}
-  actions[action](Number(id))
+  if(busy)return;
+  const btn=e.target.closest('button[data-action],button[data-go],button[data-ask]');
+  if(!btn)return;
+  const {action,id,go:dest,ask:persona}=btn.dataset;
+  if(dest)return go(dest,btn.dataset.arg);
+  if(persona)return ask(persona,btn.dataset.question);
+  if(!Object.hasOwn(actions,action))return;
+  if(['matches','help','share'].includes(action)&&autoTimer){stopAuto();render();}
+  actions[action](Number(id));
   if(e.detail===0 && !modal.open && !btn.isConnected){
-    const next=btn.matches('.tile')?$('.tile[tabindex="0"]'):id!==undefined?document.querySelector(`button[data-action="${action}"][data-id="${id}"]`):document.querySelector(`button[data-action="${action}"]:not(:disabled)`)||$('.primary:not(:disabled)')
-    next?.focus({preventScroll:true})
+    const next=btn.matches('.tile')?$('.tile[tabindex="0"]'):id!==undefined?
+      $(`button[data-action="${action}"][data-id="${id}"]`):
+      $(`button[data-action="${action}"]:not(:disabled)`)||$('.primary:not(:disabled)');
+    next?.focus({preventScroll:true});
   }
-})
+});
 main.addEventListener('keydown',e=>{
-  if(!e.target.matches('.tile'))return
-  const i=Number(e.target.dataset.id)
-  const next={ArrowRight:i+1,ArrowLeft:i-1,ArrowDown:i+10,ArrowUp:i-10,Home:0,End:99}[e.key]
-  if(next===undefined)return
-  e.preventDefault()
-  cursor=Math.max(0,Math.min(99,next))
-  e.target.tabIndex=-1
-  const tile=main.querySelector(`.tile[data-id="${cursor}"]`)
-  tile.tabIndex=0;tile.focus()
-})
-window.addEventListener('hashchange',checkLink)
+  if(!e.target.matches('.tile[data-action="pick"]'))return;
+  const i=Number(e.target.dataset.id);
+  const next={ArrowRight:i+1,ArrowLeft:i-1,ArrowDown:i+10,ArrowUp:i-10,Home:0,End:99}[e.key];
+  if(next===undefined)return;
+  e.preventDefault();
+  cursor=Math.max(0,Math.min(99,next));
+  e.target.tabIndex=-1;
+  const tile=main.querySelector(`.tile[data-id="${cursor}"]`);
+  tile.tabIndex=0;tile.focus();
+});
+window.addEventListener('hashchange',()=>route());
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden && autoTimer){stopAuto();render()}
-})
-navigate('board')
-persist()
-checkLink()
+  if(document.hidden&&autoTimer){stopAuto();render();}
+});
+window.addEventListener('storage',e=>{
+  if(e.key===null || e.key===storageKey && e.newValue===null){
+    stopAuto();location.reload();return;
+  }
+  if(e.key===storageKey){
+    const changed=syncBoards(book);
+    if(changed==='erased'){location.reload();return;}
+    if(changed){
+      stopAuto();resetFocus();
+      if(modal.open)modal.close();
+      if(view==='board'){render();toast('This board was updated in another tab.');}
+      if(view==='verify')go('verify');
+      seal(book.current);
+    }
+    if(view==='active')go('active');
+    header();
+  }
+  if(e.key==='football-squares.bank.v2')header();
+  if(e.key==='football-squares.club.v1'){Object.assign(club,loadClub());header();}
+});
+coach=mountCoach($('#coach'),{getState:coachState,go,toast,ask});
+seal(book.current);
+persist();
+route(true);
+if(book.current.game.phase==='picking' && !currentPicks().length && view==='board')coach.notify('pregame');
+if(book.current.game.phase==='final')settleFinal(book.current).then(header).catch(error=>toast(error.message));
