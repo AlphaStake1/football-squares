@@ -27,7 +27,10 @@ def board_flow(page, base):
         action("markers")
         action("one", 17)
         action("markerStudio")
+        expect(page.locator(".st-lineup")).to_contain_text("Choose a marker for this square")
         page.locator('[data-card="art-22"]').first.click()
+        expect(page.locator("[data-st=select]")).to_have_accessible_name("Use for square")
+        expect(page.locator(".st-detail")).to_contain_text("Only the selected square changes.")
         studio("select")
 
     page.goto(base + "/play/#board")
@@ -36,11 +39,27 @@ def board_flow(page, base):
     select_one_marker()
     assert stored("board")["config"]["markers"] == {"17": "art-22", "20": "home-helmet-1"}
 
+    # Opening Studio without a specific square changes all picks on this board.
+    action("markers")
+    action("markerStudio")
+    expect(page.locator(".st-lineup")).to_contain_text("Choose a marker for this board")
+    expect(page.locator(".st-lineup")).to_contain_text("current and future picks on this board")
+    page.locator('[data-card="art-22"]').first.click()
+    expect(page.locator("[data-st=select]")).to_have_accessible_name("Use on all picks")
+    expect(page.locator(".st-detail")).to_contain_text("current and future picks on this board")
+    studio("select")
+    action("pick", 27)
+    assert stored("board")["config"]["markers"] == {"17": "art-22", "20": "art-22", "27": "art-22"}
+    assert stored("studio")["equipped"] == "home-helmet-1"
+    action("pick", 27)
+
     action("markers")
     page.locator("[data-arg=onboarding]").first.click()
     page.locator("[data-key=first]").fill("TestRookie")
     page.locator("[data-make=save]").click()
     expect(page.locator(".st-detail")).to_be_visible()
+    expect(page.locator("[data-st=select]")).to_have_count(0)
+    expect(page.locator(".st-lineup")).to_contain_text("Your default marker")
     signature = stored("studio")["equipped"]
     assert signature.startswith("made-")
     assert set(stored("board")["config"]["markers"].values()) == {signature}
@@ -107,7 +126,7 @@ def main():
         deep_links(guest, base)
         assert not errors, errors
         browser.close()
-    print("Board, signature, per-square art, usage counts, guest link and all eight studio routes passed.")
+    print("Board, signature, all-pick and per-square art, usage counts, guest link and all eight studio routes passed.")
 
 
 if __name__ == "__main__":

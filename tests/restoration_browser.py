@@ -269,6 +269,13 @@ def vip_flow(page, base):
     sn(page, "review-pass")
     sn(page, "enroll")
     assert saved(page, SEASON)["passes"]["full"]
+    route(page,"rewards")
+    chart=page.locator(".sn-drawer").filter(has_text="Board tiers and Blue points")
+    chart.locator("summary").click()
+    expect(chart.locator("tbody tr").first.locator("td").last).to_have_text("487*")
+    expect(chart).to_contain_text("Only VIP players in invite rooms")
+    fit(page)
+    route(page,"season")
     sn(page, "advance")
     fit(page)
     week(page, 17, 1000)
@@ -306,6 +313,17 @@ def vip_flow(page, base):
     assert page.evaluate("localStorage.getItem('another-app')") == "keep"
     assert all(saved(page, k) is None for k in (BANK, CLUB, SEASON))
 
+
+
+def ask_duel(page, question, expected):
+    page.locator(".co-ask:visible, .co-float:visible").first.click()
+    dialog=page.locator(".co-modal")
+    expect(dialog).to_be_visible()
+    dialog.locator(".co-prompt").filter(has_text=question).click()
+    expect(dialog.locator(".co-speech").last).to_contain_text(expected)
+    assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
+    page.keyboard.press("Escape")
+    expect(dialog.locator(".co-turn")).to_have_count(0)
 
 
 def drill_and_duel(page, base):
@@ -364,6 +382,7 @@ def drill_and_duel(page, base):
     assert saved(page)["duel"]["id"]=="monae"
     assert "picks" not in saved(page)["duel"]
     expect(page.locator(".tile .opponent-pin")).to_have_count(0)
+    ask_duel(page, "How do crew duels work?", "Lock in to reveal three rival picks")
     action(page,"quick")
     action(page,"lock")
     expect(page.locator(".tile .opponent-pin")).to_have_count(3)
@@ -373,17 +392,23 @@ def drill_and_duel(page, base):
     page.reload()
     expect(page.locator(".tile .opponent-pin")).to_have_count(3)
     assert markers()==spots
+    ask_duel(page, "What does the diamond mean?", "A rust diamond marks a rival pick")
     for i in range(4):
         page.locator(f'[data-action="predict"][data-id="{i%3}"]').click()
         action(page,"advance")
     expect(page.locator(".cd-result")).to_be_visible()
     expect(page.locator(".cd-panel tbody tr")).to_have_count(4)
+    ask_duel(page, "Who won the duel?", page.locator(".cd-result").inner_text())
     fit(page)
     stats=saved(page,CLUB)
     entry=stats["history"][0]
     assert sum(stats["crewRecord"]["monae"].values())==1
     assert stats["crewRecord"]["monae"][entry["crew"]["winner"]]==1
     assert not saved(page, BANK)
+    action(page,"share")
+    expect(page.locator("#link")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#link")).to_have_count(0)
     action(page,"share")
     expect(page.locator("#link")).to_be_visible()
     assert page.evaluate("window.copiedLinks")==[]

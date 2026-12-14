@@ -159,6 +159,24 @@ function recap(g) {
   return `${g.final ? 'Final' : quarterName(g.total)} • ${g.home} ${h}, ${g.away} ${a}. ${lead}. ${hitLine}`
 }
 
+// The board provides only the public score, never a rival's hidden picks,
+// seed or future calls. Room and pass-and-play questions use their own rules.
+function crewDuel(g) {
+  const duel = !g.group && g.state.duel
+  const rival = duel && coachRoster.find(person=>person.id===duel.id)
+  const rules = 'Direct hits win. If you make at least one call, correct calls break a tie. Your rival calls all four quarters.'
+  const pin = 'A rust diamond marks a rival pick. A shared square scores for both of you.'
+  if (!rival) return 'In Lounge, choose Beat the crew for a free game against one of 12 guides. Pick up to three squares, then lock to see the rival’s three. '+pin+' '+rules
+  if (!g.drawn) return 'You’re playing '+rival.name+'. Choose up to three squares. Lock in to reveal three rival picks marked with diamonds. '+rules
+  const score = 'Direct hits • You '+count(duel.playerHits)+' – '+count(duel.opponentHits)+' '+rival.name+'.'
+  if (!g.final || !duel.complete) return score+' '+pin+' '+rules+' Overtime is a separate hit. It counts with Q4 for calls.'
+  const outcome = duel.winner==='you' ? 'You win' : duel.winner==='opponent' ? rival.name+' wins' : 'Tie game'
+  const calls = duel.callsMade ? 'Correct calls • You '+count(duel.playerCorrect)+' – '+count(duel.opponentCorrect)+' '+rival.name+'.' :
+    'You skipped all four calls, so only hits count.'
+  const reason = duel.decidedBy==='calls' ? ' on calls' : duel.decidedBy==='hits' ? ' on hits' : ''
+  return outcome+reason+'. '+score+' '+calls+' '+pin
+}
+
 const answer = (id,body,links,questions) => ({id,body,links,questions})
 const topics = {
   next:answer('b',g => {
@@ -238,12 +256,13 @@ const topics = {
     ['board','lounge'],['How do group bonuses work?','Help me host']),
   fantasy:answer('b',() => 'Fantasy football starts with a roster. Your starters earn points for catches, yards and touchdowns under your league’s rules. Try the scoring lab with two fictional players and watch who leads when every catch is worth a point.',
     ['fantasy','schedule'],['Teach me the grid','Give me a solo challenge']),
+  duel:answer('flags',crewDuel,['lounge','rules'],['How do quarter calls work?','Who won that quarter?']),
   friends:answer('buzz',g => {
     if (g.room) return 'Start a roll call in your invite room. Once everyone has picked and marked Ready, the host can get the game moving. Send a cheer before the final and remind the whole crew to do the same.'
     if (g.group) return `We’ve got ${g.state.partySize} players! Take turns on this device, then watch the seat list. Try naming the next quarter leader before anyone plays it.`
     const online = g.state.roomsEnabled ? 'Choose Invite room on the Board to play on separate devices.' :
       'A shared challenge lets friends play their own copy of the same matchup.'
-    return `One screen? Pass it around and take turns choosing squares. ${online}`
+    return `One screen? Choose Game night on the board. Take turns with 2–4 people and pick up to three unclaimed squares each. ${online}`
   },['lounge','board'],['Give me a party challenge','Help me host']),
   party:answer('buzz',() => 'Try the halftime huddle. Before Q3, each player calls out one last-digit pair. Closest guess gets to name the rematch. It’s a house challenge for bragging rights. The official board stays the same.',
     ['lounge','board'],['Play with friends','Give me a solo challenge']),
@@ -352,7 +371,8 @@ const patterns = [
   ['community',/\b(bonus\w*|giveback|give back|group activit\w*|group rewards?|donat\w*)\b/],
   ['host',/\b(community|cbl|board leader|host\w*|create (a )?(room|board)|organize)\b/],
   ['party',/\b(party challenge|party game|group challenge|halftime huddle)\b/],
-  ['friends',/\b(invite|duel|friends?|join|lounge|rooms?|party|together|group|multiplayer|pass and play|online|other players?|share|replay challenge)\b/],
+  ['duel',/\b(beat the crew|crew (?:battle|challenge|match)|duels?|rivals?|rust diamond|diamonds?|tie[ -]?break(?:er|ers)?|play (?:a |against a )?guide)\b/],
+  ['friends',/\b(invite|friends?|join|lounge|rooms?|party|together|group|multiplayer|pass and play|same (?:screen|phone|device)|game night|online|other players?|share|replay challenge)\b/],
   ['arcade',/\b(arcade|kick\w*|route|memory|mini[ -]?games?|solo challenge|solo drill|play alone)\b/],
   ['art',/\b(art\w*|draw(?:ing)? (a |my )?(marker|picture)|signatures?|collect\w*|design|avatar|marker\w*|studio|lockers?|uniform|equip\w*|colors?|custom\w*|paint)\b/],
   ['xp',/\b(xp|level(?: up|s|ing)?|rank up|experience)\b/],
@@ -372,7 +392,10 @@ const patterns = [
   ['learn',/\b(learn|how to play|how do i play|example|teach|rules?|grid|score\w*|scoring|columns?|rows?|how.*work|squares?|explain)\b/],
   ['next',/\b(next|start|begin|first|what now|how do i|lock|new|continue|solo|play|ready|help)\b/],
 ]
-const sensitive = /\b(?:seed phrase|recovery (?:phrase|words?)|private key|password|passcode|mnemonic|credit card|secret key)\b|\S+@\S+\.\S+|(?:\d[ -]?){10,}|[\w-]{30,}|\b(?:[a-z]{2,10}\s+){11}[a-z]{2,10}\b/i
+const sensitive = /\b(?:seed phrase|recovery (?:phrase|words?)|private key|password|passcode|mnemonic|credit card|secret key)\b|\S+@\S+\.\S+|(?:\d[ -]?){10,}|[\w-]{30,}/i
+const longPhrase = /\b(?:[a-z]{2,10}\s+){11}[a-z]{2,10}\b/i
+const asking = /^(?:please |hey )?(?:how|why|which|what|can|could|will|when|where|do|does|would|is|are|explain)\b/
+const gameTopic = /\b(?:squares?|picks?|quarters?|boards?|friends?|markers?|score|play|game|rooms?|crew|duel|coach|points?|credits?|season|locker|arcade|matchup|rewards?)\b/
 const scorePair = /(?:^|\s)(\d{1,3})\s*(?:[–—:\-]|to|vs\.?)\s*(\d{1,3})\b/
 const homeFirst = /\bhome\s*(\d{1,3})\s*(?:[,;–-]|to|and|vs|:)?\s*away\s*(\d{1,3})\b/
 const awayFirst = /\baway\s*(\d{1,3})\s*(?:[,;–-]|to|and|vs|:)?\s*home\s*(\d{1,3})\b/
@@ -383,6 +406,13 @@ function parseQuestion(question,id,lastTopic) {
   const original = typeof question === 'string' ? question.slice(0,240).trim() : ''
   const normalized = norm(original)
   if (sensitive.test(normalized)) return {topic:'private',question:''}
+  // Never echo a long word sequence. An ordinary game question may still
+  // receive a fixed rule answer with none of the original words retained.
+  if (longPhrase.test(normalized)) {
+    const topic = asking.test(normalized) && gameTopic.test(normalized) &&
+      patterns.find(([,pattern])=>pattern.test(normalized))?.[0]
+    return {topic:topic || 'private',question:''}
+  }
   const addressed = coachRoster.find(guide => {
     const name = norm(guide.name)
     const offset = normalized.indexOf(name)
@@ -408,7 +438,7 @@ function parseQuestion(question,id,lastTopic) {
     const follow = {
       score:'target',learn:'score',next:'learn',picks:'fair',target:'score',result:'boardRules',
       boardRules:'empty',scout:'calls',calls:'xp',recap:'result',rewards:'stats',stats:'xp',art:'nft',
-      split:'overtime',credits:'split',tiers:'rewards',host:'community',friends:'party',support:'privacy',
+      split:'overtime',credits:'split',tiers:'rewards',host:'community',friends:'party',duel:'calls',support:'privacy',
     }
     return {...params,topic:Object.hasOwn(follow,lastTopic) ? follow[lastTopic] : 'learn'}
   }
@@ -432,12 +462,15 @@ export function coachReply({state={},id,question='',event,lastTopic}={}) {
     parsed.greeting || (!cue && !parsed.question && topic !== 'private') ? guide.greeting : ''
   const body = unsure ? intro : [intro,entry.body(g,parsed)].filter(Boolean).join(' ')
   let links = entry.links
+  if (topic === 'duel' && state.duel && !g.group) links = ['board',g.final?'profile':'rules']
   if (topic === 'rooms' && state.roomsEnabled) links = ['room','host']
   if (g.room && ['room','host'].includes(state.view)) {
     links = links.map(view=>view==='board' || view==='verify' ? state.view : view)
   }
   const actions = [...new Set(links)].map(page=>({view:page,label:page===state.view ? 'Back to '+pages[page] : 'Open '+pages[page]}))
-  const questions = [...new Set([...(unsure ? guide.prompts : entry.questions),...guide.prompts,'What’s next?'])]
+  const duelHint = state.view==='board' && state.duel && !g.group && !parsed.question && topic!=='private' && topic!=='duel'
+    ? [g.final?'Who won the duel?':g.drawn?'What does the diamond mean?':'How do crew duels work?'] : []
+  const questions = [...new Set([...duelHint,...(unsure ? guide.prompts : entry.questions),...guide.prompts,'What’s next?'])]
     .filter(p=>norm(p) !== norm(parsed.question)).slice(0,3)
   return {
     guide,topic,body,actions,questions,question:parsed.question,

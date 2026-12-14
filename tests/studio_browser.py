@@ -311,7 +311,18 @@ def device_font_checks(owner):
     Native font loads in this fixture use only a bundled in-memory buffer.
     No real local() request or device-font enumeration is performed.
     """
-    page = owner.context.browser.new_page()
+    # A phone and a desktop start with independent font sets and download
+    # histories. The two sets of eight exports in one page could trigger
+    # Chromium's burst limit on a fast runner.
+    for width in (320, 1280):
+        page = owner.context.browser.new_page(viewport={"width": width, "height": 845})
+        try:
+            check_device_fonts(page, width)
+        finally:
+            page.close()
+
+
+def check_device_fonts(page, width):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     fixture = base64.b64encode((ROOT / "fonts" / "caveat.woff2").read_bytes()).decode()
@@ -337,75 +348,75 @@ def device_font_checks(owner):
     def exported(kind):
         with page.expect_download() as item:
             make(page, kind)
-        return item.value.path().read_bytes()
+        file = item.value
+        expected = "signature.svg" if kind == "svg" else "marker.png"
+        assert file.suggested_filename == "football-squares-" + expected, (width, kind)
+        return file.path().read_bytes()
 
     def image():
         url = page.locator(".st-editor-art canvas").evaluate("c => c.toDataURL('image/png')")
         return base64.b64decode(url.split(",", 1)[1])
 
-    for width in (320, 1280):
-        page.set_viewport_size({"width": width, "height": 845})
-        page.evaluate("calls.length = 0; mount('studio', {start:'onboarding'})")
-        field(page, "first").fill("TestPlayer")
-        page.locator(".st-fonts summary").click()
-        select = field(page, "devicefont")
-        status = page.locator("[data-font-status]")
-        expect(select.locator("option")).to_have_count(13)
-        select.select_option("Black Jack")
-        layout(page, "device font prompt")
-        page.evaluate("document.querySelector('[data-make=font-apply]').click()")
-        assert page.evaluate("calls") == []
-        before = image()
-        original = exported("svg")
-        assert b'font-family="Patrick Hand, cursive"' in original
+    page.evaluate("calls.length = 0; mount('studio', {start:'onboarding'})")
+    field(page, "first").fill("TestPlayer")
+    page.locator(".st-fonts summary").click()
+    select = field(page, "devicefont")
+    status = page.locator("[data-font-status]")
+    expect(select.locator("option")).to_have_count(13)
+    select.select_option("Black Jack")
+    layout(page, "device font prompt")
+    page.evaluate("document.querySelector('[data-make=font-apply]').click()")
+    assert page.evaluate("calls") == []
+    before = image()
+    original = exported("svg")
+    assert b'font-family="Patrick Hand, cursive"' in original
+    make(page, "font-apply")
+    expect(status).to_contain_text("Black Jack is unavailable")
+    expect(status).to_contain_text("still uses Patrick Hand")
+    assert image() == before and exported("svg") == original
+    select.select_option("Madelyn")
+    assert page.evaluate("calls") == [["Black Jack", 'local("Black Jack")']]
+    if width > 1000:
+        page.locator("[data-make=font-apply]").press("Enter")
+    else:
         make(page, "font-apply")
-        expect(status).to_contain_text("Black Jack is unavailable")
-        expect(status).to_contain_text("still uses Patrick Hand")
-        assert image() == before and exported("svg") == original
-        select.select_option("Madelyn")
-        assert page.evaluate("calls") == [["Black Jack", 'local("Black Jack")']]
-        if width > 1000:
-            page.locator("[data-make=font-apply]").press("Enter")
-        else:
-            make(page, "font-apply")
-        expect(status).to_contain_text("Using Madelyn")
-        assert page.evaluate("calls[1]") == ["Madelyn", 'local("Madelyn")']
-        chosen = image()
-        assert chosen != before and exported("download") == chosen
-        svg = exported("svg")
-        assert b'font-family="Madelyn, cursive"' in svg
-        select.select_option("Arizona")
-        make(page, "font-apply")
-        expect(status).to_contain_text("still uses Madelyn")
-        assert image() == chosen and exported("svg") == svg
-        make(page, "colors")
-        make(page, "swatch", "2")
-        expect(page.locator("[data-font-label]")).to_contain_text("Madelyn")
-        assert b'font-family="Madelyn, cursive"' in exported("svg")
-        assert exported("download") == image()
-        assert page.evaluate("calls.length") == 3
-        page.locator(".st-fonts summary").click()
-        make(page, "font-clear")
-        assert not page.evaluate("document.fonts.has(loaded)")
-        assert b'font-family="Patrick Hand, cursive"' in exported("svg")
-        select.select_option("Warm Script")
-        make(page, "font-apply")
-        make(page, "type", "drawing")
-        page.evaluate("release()")
-        make(page, "type", "signature")
-        page.evaluate("document.fonts.ready")
-        assert not page.evaluate("document.fonts.has(loaded)")
-        page.locator(".st-fonts summary").click()
-        select.select_option("Madelyn")
-        make(page, "font-apply")
-        expect(status).to_contain_text("Using Madelyn")
-        make(page, "save")
-        expect(page.locator(".st-detail")).to_be_visible()
-        assert not page.evaluate("document.fonts.has(loaded)")
-        assert "Madelyn" not in str(state(page))
-        assert page.evaluate("calls.length") == 5
-        assert not errors, errors
-    page.close()
+    expect(status).to_contain_text("Using Madelyn")
+    assert page.evaluate("calls[1]") == ["Madelyn", 'local("Madelyn")']
+    chosen = image()
+    assert chosen != before and exported("download") == chosen
+    svg = exported("svg")
+    assert b'font-family="Madelyn, cursive"' in svg
+    select.select_option("Arizona")
+    make(page, "font-apply")
+    expect(status).to_contain_text("still uses Madelyn")
+    assert image() == chosen and exported("svg") == svg
+    make(page, "colors")
+    make(page, "swatch", "2")
+    expect(page.locator("[data-font-label]")).to_contain_text("Madelyn")
+    assert b'font-family="Madelyn, cursive"' in exported("svg")
+    assert exported("download") == image()
+    assert page.evaluate("calls.length") == 3
+    page.locator(".st-fonts summary").click()
+    make(page, "font-clear")
+    assert not page.evaluate("document.fonts.has(loaded)")
+    assert b'font-family="Patrick Hand, cursive"' in exported("svg")
+    select.select_option("Warm Script")
+    make(page, "font-apply")
+    make(page, "type", "drawing")
+    page.evaluate("release()")
+    make(page, "type", "signature")
+    page.evaluate("document.fonts.ready")
+    assert not page.evaluate("document.fonts.has(loaded)")
+    page.locator(".st-fonts summary").click()
+    select.select_option("Madelyn")
+    make(page, "font-apply")
+    expect(status).to_contain_text("Using Madelyn")
+    make(page, "save")
+    expect(page.locator(".st-detail")).to_be_visible()
+    assert not page.evaluate("document.fonts.has(loaded)")
+    assert "Madelyn" not in str(state(page))
+    assert page.evaluate("calls.length") == 5
+    assert not errors, errors
 
 
 def clip_checks(page):

@@ -115,6 +115,73 @@ def check(browser, base, width, height):
     print(f"PASS booth at {width} x {height}")
 
 
+def check_keyboard_close(browser, base):
+    """A browser can close a native dialog without a cancelable Escape."""
+    page = browser.new_page(viewport={"width": 320, "height": 568})
+    page.set_default_timeout(4000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(base)
+    start = page.locator("#start")
+    dialog = page.locator(".co-modal")
+    field = dialog.locator(".co-field")
+    choose = dialog.locator(".co-choose")
+    turns = dialog.locator(".co-turn")
+    start.press("Enter")
+    field.fill("Try 17-13")
+    field.press("Enter")
+    field.fill("Unsent draft")
+    choose.press("Enter")
+    dialog.locator(".co-person").nth(4).focus()
+    page.keyboard.press("Escape")
+    expect(choose).to_be_focused()
+    expect(field).to_have_value("Unsent draft")
+    expect(turns).to_have_count(2)
+
+    # Exercise the forced-close path independently of the browser's allowance
+    # for intercepting consecutive Escape presses.
+    dialog.locator(".co-enlarge").press("Enter")
+    dialog.evaluate("""el=>{
+        const cancel = new Event('cancel',{cancelable:false})
+        el.dispatchEvent(cancel)
+        if (!cancel.defaultPrevented && el.open) el.close()
+    }""")
+    expect(dialog).not_to_be_visible()
+    expect(start).to_be_focused()
+    expect(turns).to_have_count(0)
+    expect(field).to_have_value("")
+    expect(dialog.locator(".co-artwork")).to_have_count(0)
+
+    # Direct native closes have no cancel event at all.
+    start.press("Enter")
+    field.fill("Second draft")
+    choose.press("Enter")
+    dialog.evaluate("el=>el.close()")
+    expect(turns).to_have_count(0)
+    expect(field).to_have_value("")
+    expect(start).to_be_focused()
+    expect(dialog.locator(".co-person")).to_have_count(0)
+
+    # A queued native close must neither leak the old chat nor erase the new one.
+    start.press("Enter")
+    field.fill("Previous draft")
+    dialog.evaluate("""el=>new Promise(resolve=>{
+        el.addEventListener('close',()=>resolve(true),{once:true})
+        el.close()
+        window.coach.open('dali')
+    })""")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator(".co-hero .co-name")).to_have_text("Dali Palette")
+    expect(turns).to_have_count(1)
+    expect(field).to_have_value("")
+    expect(dialog.locator(".co-dismiss")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(start).to_be_focused()
+    assert not errors, errors
+    page.close()
+    print("PASS keyboard, forced/native dismissal, clean reopen and focus")
+
+
 def check_sideline(browser, url):
     """Exercise the same controls and routing that ship with the board."""
     page = browser.new_page()
@@ -161,5 +228,6 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)
         for w, h in [(320, 568), (390, 844), (720, 360), (1536, 960)]:
             check(browser, url, w, h)
+        check_keyboard_close(browser, url)
         check_sideline(browser, url)
         browser.close()

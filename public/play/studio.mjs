@@ -105,9 +105,9 @@ function album(s, selection) {
     <div class="st-lineup">
       ${card ? `<button type="button" class="st-loaded" data-st="open" data-card="${card.id}" aria-label="Preview default marker">${markerHTML(card.id, 0)}</button>` : ''}
       <div>
-        <small>${selection ? 'Choose a marker for this square' : 'Your default marker'}</small>
+        <small>${selection?.heading || 'Your default marker'}</small>
         <h2>${h(card?.name || 'Make your first marker')}</h2>
-        <p>${selection ? 'Open a card and choose Use for square.' : 'Set a default for all picks or choose one marker per square.'}</p>
+        <p>${selection ? `Open a card and choose “${selection.action}”. ${selection.scope}` : 'Set a default for all picks or choose one marker per square.'}</p>
         <div class="st-fields">${button('board', selection ? 'Back to board' : 'Play board', 'grid', 'st-cream')}
           ${!hasSignature() ? button('onboarding', 'Sign your name', 'sign', 'st-sign') : ''}</div>
       </div>
@@ -128,7 +128,7 @@ function details(item, club, selection) {
   const featured = s.featured.includes(item.id)
   const actions = []
   if (playable) {
-    if (selection) actions.push(button('select', 'Use for square', 'grid', 'st-primary'))
+    if (selection) actions.push(button('select', selection.action, 'grid', 'st-primary'))
     if (!owned) actions.push(button('claim', 'Add to locker', 'plus', selection ? '' : 'st-primary'))
     if (s.equipped !== item.id) actions.push(button('equip', owned ? 'Make default' : 'Add & make default', 'check', owned && !selection ? 'st-primary' : ''))
     if (owned) actions.push(button('feature', featured ? 'Unfeature' : 'Feature', 'star', '', `aria-pressed="${featured}"`))
@@ -152,7 +152,8 @@ function details(item, club, selection) {
       ${s.prizes.includes(item.id) ? '<b>Won with a quarter prize pick</b>' : ''}
       <p>${!playable ? 'Unlock at ' + tierGoal(item.tier) + (item.kind === 'house' ? ' or use a prize pick earned by winning a quarter.' : '.') : s.equipped === item.id ?
         'This is your default for new square picks.' : owned ? 'Feature it on your locker shelf or use it on the board.' :
-        'Ready to collect. Add it to your locker to use it on a square.'}</p>
+        selection ? 'Using this marker adds it to your locker.' : 'Ready to collect. Add it to your locker to use it on a square.'}</p>
+      ${playable && selection ? `<p><b>${selection.action}</b> · ${selection.scope}</p>` : ''}
       ${playable && s.equipped !== item.id ? '<p class="st-note">Changing your default replaces the markers on all unlocked picks on your current solo board.</p>' : ''}
       <div class="st-fields">${actions.join('')}</div>
       ${made ? `<div class="st-fields">${button('export', 'Save still PNG', 'save', 'st-plain')}${button('delete', 'Remove', '', 'st-plain st-danger')}</div>` : ''}
@@ -175,9 +176,16 @@ function guide() {
 }
 
 export function mountStudio(root, {
-  view, club, go, toast, ask, team, onChange = () => {}, getSound = () => false, select, start, vip = false
+  view, club, go, toast, ask, team, onChange = () => {}, getSound = () => false, select, allPicks = false, start, vip = false
 }) {
-  const locker = view === 'locker', selecting = typeof select === 'function'
+  const locker = view === 'locker'
+  const selection = typeof select !== 'function' ? null : allPicks ? {
+    heading: 'Choose a marker for this board', action: 'Use on all picks',
+    scope: 'This changes current and future picks on this board. Your default stays the same.'
+  } : {
+    heading: 'Choose a marker for this square', action: 'Use for square',
+    scope: 'Only the selected square changes.'
+  }
   const $ = query => root.querySelector(query)
   let guest = locker && readLocker()
   let badLink = locker && !guest && location.hash.startsWith('#locker=')
@@ -226,7 +234,7 @@ export function mountStudio(root, {
     const item = getCard(id)
     if (!item) { close(); return toast('That marker is no longer available.') }
     activeID = id
-    modal(item.name, details(item, club, selecting), 'st-wide')
+    modal(item.name, details(item, club, selection), 'st-wide')
   }
   const collection = () => guest ? guest.ids.map(id => getCard(id)) :
     tab === 'gallery' ? cards : listMarkers().map(c => getCard(c.id))
@@ -297,7 +305,7 @@ export function mountStudio(root, {
     const items = collection()
     const overview = gallery ?
       `<div class="st-row st-context"><p>Preview every design. Open a ready card to collect it, or play to unlock the others.</p>${button('styles', TIERS[earnedTier(club)].name + ' goals', 'trophy', 'st-plain')}</div>` :
-      album(s, selecting)
+      album(s, selection)
     const controls = gallery || items.length > 6 || f.search || f.category || f.kind || f.rarity || f.status ? filters(items, f, gallery) : ''
     const prizes = prizeCount(club)
     const remaining = cards.some(c => c.kind === 'house' && c.tier > earnedTier(club) && !s.collected.includes(c.id))
@@ -445,7 +453,7 @@ export function mountStudio(root, {
         return
       case 'equip': return commit(claim(id, club, true), 'Default marker updated')
       case 'select': {
-        if (selecting && commit(claim(id, club), 'Marker selected')) select(id)
+        if (selection && commit(claim(id, club), 'Marker selected')) select(id)
         return
       }
       case 'feature': return toggleFeature(id)

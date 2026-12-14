@@ -338,12 +338,16 @@ export function season(state, ui) {
 }
 
 function rewardDetails(vip) {
+  function example(tier,picks) {
+    const value = !vip && (tier>=100 || picks===10) ? 'VIP' : num(blueBreakdown({tier,picks,vip}).total)
+    return value+(picks===10 && !tier?'*':'')
+  }
   return `<details class="sn-drawer sn-panel"><summary>Board tiers and Blue points</summary>
     <p>Starter boards earn base Blue on your first three per week. After that you can keep playing for Green and weekly goals. Each extra square adds 25% of base Blue. VIP multiplies all Blue, including bonuses, by 1.5. Round play points down. These figures use your current status.</p>
     <table class="sn-table"><thead><tr><th>Tier</th><th>1 pick</th><th>5 picks</th><th>10 picks</th></tr></thead>
     <tbody>${join([...tiers.keys()].map(tier => `<tr><th scope="row">${tier ? num(tier) + ' cr' : 'Starter'}</th>
-      ${join([1,5,10].map(picks=>`<td>${picks===10 && !tier ? '–' : !vip && (tier>=100 || picks===10) ?
-        'VIP' : num(blueBreakdown({tier,picks,vip}).total)}</td>`))}</tr>`))}</tbody></table>
+      ${join([1,5,10].map(picks=>`<td>${example(tier,picks)}</td>`))}</tr>`))}</tbody></table>
+    <p>* Only VIP players in invite rooms can make ten Starter picks, and the host must allow ten. Free scheduled boards allow up to five. Quick play allows three.</p>
     <p>Each draw counts once. Quick play and verified invite rooms count as Starter boards in the current round, with regular Green points. The matchup and credit tier in a room affect its prizes separately.</p>
   </details>`
 }

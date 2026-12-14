@@ -264,6 +264,8 @@ export function mountCoach(root,{getState,go,ask}) {
   function open(personaId,question) {
     if (removed) return
     if (!dialog.open) {
+      // A native close queues its event. A rapid reopen must already be clean.
+      if (current) clearConversation(false)
       opener = document.activeElement
       dialog.showModal()
       dismiss.focus({preventScroll:true})
@@ -275,27 +277,29 @@ export function mountCoach(root,{getState,go,ask}) {
     refreshButton()
   }
 
-  function close() {
-    if (pending) {
-      pending = null
-      refreshButton()
-    }
-    if (!dialog.open) return
-    dialog.close()
+  function clearConversation(restoreFocus) {
+    const target = opener
+    opener = undefined
     current = undefined
-    if (inAlbum) {
-      inAlbum = false
-      album.hidden = true
-      album.replaceChildren()
-      scroll.hidden = false
-    }
+    inAlbum = inRoster = false
+    album.hidden = list.hidden = true
+    scroll.hidden = hero.hidden = messages.hidden = follow.hidden = form.hidden = false
+    album.replaceChildren()
     field.value = ''
     messages.replaceChildren()
     follow.replaceChildren()
     hero.replaceChildren()
     list.replaceChildren()
-    if (opener?.isConnected) opener.focus({preventScroll:true})
-    opener = undefined
+    if (restoreFocus && target?.isConnected && (document.activeElement === document.body ||
+        dialog.contains(document.activeElement))) target.focus({preventScroll:true})
+  }
+  function close() {
+    if (pending) {
+      pending = null
+      refreshButton()
+    }
+    if (dialog.open) dialog.close()
+    if (current) clearConversation(true)
   }
   function notify(event) {
     if (removed || !coachCue(event)) return
@@ -316,10 +320,18 @@ export function mountCoach(root,{getState,go,ask}) {
     field.focus({preventScroll:true})
   })
   dialog.addEventListener('cancel',event=>{
+    // Repeated Escape or a platform dismissal may force the whole dialog closed.
+    if (!event.cancelable) return close()
     event.preventDefault()
     if (inAlbum) showAlbum(false)
-    else if (inRoster) showRoster(false)
+    else if (inRoster) {
+      showRoster(false)
+      choose.focus({preventScroll:true})
+    }
     else close()
+  })
+  dialog.addEventListener('close',()=>{
+    if (!dialog.open && current) clearConversation(true)
   })
   dialog.addEventListener('click',event=>{
     if (event.target === dialog) close()

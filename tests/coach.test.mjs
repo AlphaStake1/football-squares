@@ -194,3 +194,42 @@ test('regulation replay updates the sideline and rulings without separate result
   assert.match(setup.body,/Schedule.*optionally preview/)
   assert.deepEqual(setup.actions.map(a=>a.view),['wallet','schedule'])
 })
+test('crew questions use the visible duel score and explain the deciding rule',()=>{
+  const open = { ...match, game:{phase:'picking',picks:[]},
+    duel:{id:'monae',playerHits:8,opponentHits:8,nonce:'never show this',picks:[33,55,6]} }
+  const before = ask('How do I play Beat the crew?',open,'buzz')
+  assert.equal(before.guide.id,'flags')
+  assert.equal(before.handoff,'Max Buzz')
+  assert.match(before.body,/Coach Monaé.*Lock in.*diamond/)
+  assert.doesNotMatch(JSON.stringify(before),/never show|8 – 8|#34|#56|#07/)
+  const live = {...match,duel:{id:'monae',playerHits:1,opponentHits:0}}
+  const stamp = ask('What does this diamond mean?',live)
+  assert.match(stamp.body,/You 1 – 0 Coach Monaé.*diamond.*shared square/)
+  assert.match(stamp.body,/at least one call/)
+  assert.ok(coachReply({state:live,event:'quarter'}).questions.some(s=>s.includes('diamond')))
+  const done = {...live,game:{...match.game,phase:'final'},duel:{
+    ...live.duel,complete:true,opponentHits:1,callsMade:4,playerCorrect:2,opponentCorrect:3,
+    winner:'opponent',decidedBy:'calls'}}
+  const answer = ask('Who won the duel?',done)
+  assert.match(answer.body,/Coach Monaé wins on calls.*You 1 – 1.*You 2 – 3/)
+  assert.deepEqual(answer.actions.map(x=>x.view),['board','profile'])
+  const tie = {...done,duel:{...done.duel,callsMade:0,winner:'tie',decidedBy:'tie'}}
+  assert.match(ask('How is a tiebreaker decided?',tie).body,/Tie game.*skipped all four calls/)
+  assert.match(ask('What is a crew duel?').body,/Lounge.*12 guides.*Direct hits win/)
+  assert.doesNotMatch(ask('Explain the rival', {...done,rules:'community',view:'room'}).body,/Monaé/)
+})
+
+test('long game questions get useful handoffs without echoing private word lists',()=>{
+  const question = 'Can you please explain how to play with my friends on the same phone?'
+  const answer = ask(question)
+  assert.equal(answer.topic,'friends')
+  assert.match(answer.body,/Game night.*2–4/)
+  assert.equal(answer.question,'')
+  assert.equal(JSON.stringify(answer).includes(question),false)
+  const list = 'example '.repeat(12).trim()
+  for(const text of [list,'How do I use my password when I play with my friends on the same phone?',question+' fake@example.test']){
+    const r=ask(text)
+    assert.equal(r.topic,'private')
+    assert.equal(r.question,'')
+  }
+})

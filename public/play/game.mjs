@@ -116,6 +116,13 @@ function show(title,body,onAccept) {
   if(!modal.open)modal.showModal();
   modal.scrollTop=0;
 }
+// Clear share links, draft inputs and callbacks even after a browser Escape.
+// A queued close from the previous dialog must leave a new one alone.
+modal.addEventListener('close',()=>{
+  if(modal.open)return;
+  pending=null;
+  modal.replaceChildren();
+});
 function ask(id,question) {
   if(modal.open)modal.close();
   if(autoTimer){stopAuto();render();}
@@ -157,7 +164,7 @@ function markerMenu(target=null){
   const {game,config}=book.current;
   const valid=game.picks.includes(target);
   const list=listMarkers(), id=valid?config.markers[target]:config.next||getEquipped();
-  show(valid?'Marker for #'+label(target):'Choose a marker',`<p>${valid?'Only this pick will change.':'Select a pick to style it individually, or set a marker for all picks in the studio.'}</p>
+  show(valid?'Marker for #'+label(target):'Choose a marker',`<p>${valid?'Only this pick will change.':'Choose a marker for all current and future picks on this board. Select a number first to change only that square.'}</p>
     ${game.picks.length?`<div class="options">${game.picks.map(i=>`<button data-action="one" data-id="${i}" aria-pressed="${target===i}">#${label(i)}</button>`).join('')}</div>`:''}
     <div class="choose-markers">${list.map((m,n)=>`<button data-action="use" data-id="${n}" aria-pressed="${id===m.id}">${markerHTML(m.id,54)}${esc(m.name)}</button>`).join('')}</div>
     ${hasSignature()?'':'<button class="secondary" data-go="studio" data-arg="onboarding">Make a free signature</button>'}
@@ -166,7 +173,13 @@ function markerMenu(target=null){
 }
 function applyMarker(id){
   const {config,game}=book.current;
-  if(assignSquare!==null && game.picks.includes(assignSquare)) config.markers[assignSquare]=id;
+  if(!changing() || book.current.party || assignSquare!==null && !game.picks.includes(assignSquare)){
+    assignSquare=null;
+    go('board');
+    toast('This board changed. Check your picks before choosing a marker.');
+    return;
+  }
+  if(assignSquare!==null) config.markers[assignSquare]=id;
   else {
     config.next=id;
     for(const i of game.picks) config.markers[i]=id;
@@ -446,6 +459,7 @@ function coachState(){
   const f=room?getFixture(room.fixture):fixture();
   const game=room?.game||(s.party && changing()?{...s.game,picks:currentPicks()}:s.game);
   return {view,club,game,...(room?.match||match()),rewards:getRewards(),week:f?.week,partySize:room?.count??s.party?.players.length??1,
+    duel:!room && s.duel ? duelResult(s.duel,game,s.calls) : null,
     credits:readBank().cents/100,markerName:listMarkers().find(m=>m.id===getEquipped())?.name,
     roomsEnabled,pickLimit:room?(room.pickLimit??Math.min(room.cap || 5,room.players?.[room.me]?.vip?10:5)):(s.party?3:pickLimit(game)),tier:room?.rules?.tier??s.config.tier,rules:room?'community':'house',fill:room?.fill??s.config.fill,
     round:f?.round||'',vip:getRewards().vip,results:periodResults(game,f?.round)};
@@ -514,7 +528,7 @@ function go(next,arg,fromLink=false){
           persist();coach.notify('equip');
         }
         header();
-      },select:arg==='select'?applyMarker:undefined});
+      },select:arg==='select'?applyMarker:undefined,allPicks:assignSquare===null});
   }
   else if(next==='host'||next==='room'){
     const invite=arg||roomInvite;
