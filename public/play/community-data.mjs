@@ -175,9 +175,11 @@ export async function requestRoom(payload, signal) {
   const stop = () => timeout.abort()
   signal.addEventListener('abort', stop, { once:true })
   try {
+    // With no-referrer, Firefox and WebKit send a null Origin on this POST.
+    // Send this site's origin only, with no path, invitation, query or cookies.
     const response = await fetch(roomPath, {
       method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(payload),
-      credentials:'omit', mode:'same-origin', redirect:'error', referrerPolicy:'no-referrer',
+      credentials:'omit', mode:'same-origin', redirect:'error', referrerPolicy:'strict-origin',
       cache:'no-store', signal:timeout.signal,
     })
     if (response.status === 429) {

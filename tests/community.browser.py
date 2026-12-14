@@ -1,11 +1,12 @@
 """Private season-to-room journey. Run python tests/community.browser.py.
 
-Uses two isolated Chromium contexts and an ephemeral, loopback-only room
-server. The invite clipboard is in memory. No public site is contacted.
+Uses isolated browser contexts and an ephemeral, loopback-only room server.
+Set ROOM_ENGINES=firefox,webkit to test a Firefox host with a WebKit guest.
+The invite clipboard is in memory. No public site is contacted.
 """
 
 import os
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from pathlib import Path
 from subprocess import PIPE, Popen
 
@@ -89,6 +90,13 @@ def final_layout(page, width):
 
 def act(page, key):
     page.locator(f'[data-cm="{key}"]').first.click()
+    expect(page.locator('.cm-body[aria-busy]')).to_have_count(0)
+
+
+def key_act(page, key):
+    # Pointer activation need not focus a button in WebKit. Exercise actual
+    # keyboard navigation when verifying the focus after a phase change.
+    page.locator(f'[data-cm="{key}"]').first.press("Enter")
     expect(page.locator('.cm-body[aria-busy]')).to_have_count(0)
 
 
@@ -243,14 +251,14 @@ def play(host, guest, url):
     expect(host.locator(".cm-controls h2")).to_contain_text("10/10")
     act(host, "cheer-1")
     act(host, "ready")
-    act(host, "lock")
-    act(host, "confirm")
+    key_act(host, "lock")
+    key_act(host, "confirm")
     expect(host.locator('[data-cm="advance"]')).to_be_focused()
     expect(host.locator(".cm-ranks")).to_contain_text("Ranks appear after the first quarter")
     expect(host.locator(".cm-ranks thead")).not_to_contain_text("Prize")
     expect(host.locator(".cm-ranks tbody tr")).to_have_count(2)
     for _ in range(4):
-        act(host, "advance")
+        key_act(host, "advance")
     expect(host.locator(".cm-recap h2")).to_be_focused()
     expect(host.locator(".cm-status")).to_contain_text("Final")
     expect(host.locator("[data-cm-tip]")).to_contain_text("Game in the books")
@@ -376,7 +384,7 @@ def reserved_seats(host, guest, late, url):
     expect(late.locator('[data-cm="join"]')).to_have_count(0)
     for page in (host, guest):
         act(page, "refresh")
-        act(page, "quick")
+        key_act(page, "quick")
         expect(page.locator(".cm-controls h2")).to_contain_text("1/1")
         expect(page.locator('[data-cm="quick"]')).to_be_disabled()
         expect(page.locator('[data-cm="ready"]')).to_be_focused()
@@ -395,16 +403,21 @@ def reserved_seats(host, guest, late, url):
 
 if __name__ == "__main__":
     with game_server() as address, sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)
+        host_engine, guest_engine = os.environ.get("ROOM_ENGINES", "chromium,chromium").split(",")
+        engines = {"chromium": pw.chromium, "firefox": pw.firefox, "webkit": pw.webkit}
         errors = []
-        try:
+        with ExitStack() as stack:
+            browsers = {}
+            for name in dict.fromkeys((host_engine, guest_engine)):
+                path = os.environ.get("CHROMIUM_PATH") if name == "chromium" else None
+                browsers[name] = engines[name].launch(executable_path=path or None)
+                stack.callback(browsers[name].close)
+            browser = browsers[host_engine]
             host = player(browser, 1250, errors)
-            guest = player(browser, 360, errors)
+            guest = player(browsers[guest_engine], 360, errors)
             season(host, address)
             play(host, guest, address)
             switch_after_final(host, guest)
             reserved_seats(host, guest, player(browser, 390, errors), address)
             assert not errors, errors
-            print("PASS season, room jumps and standings at seven widths, keyboard focus, verified draws, bonuses and reserved seats")
-        finally:
-            browser.close()
+            print(f"PASS {host_engine}/{guest_engine} season, room jumps and standings at seven widths, keyboard focus, verified draws, bonuses and reserved seats")

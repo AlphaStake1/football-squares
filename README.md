@@ -34,7 +34,7 @@ python tests/restoration_browser.py
 python tests/community.browser.py
 ```
 
-The complete browser suite is listed in [the game workflow](.github/workflows/game.yml). Each file starts an isolated test server or intercepts its own local test requests. Set `CHROMIUM_PATH` for an existing Chromium executable. The restoration test also accepts a trusted `GAME_BASE` ending in `/play/`.
+The complete browser suite is listed in [the game workflow](.github/workflows/game.yml). Each file starts an isolated test server or intercepts its own local test requests. Set `CHROMIUM_PATH` for an existing Chromium executable. The restoration test also accepts a trusted `GAME_BASE` ending in `/play/`. To test rooms across browsers, set `ROOM_ENGINES=firefox,webkit` for `tests/community.browser.py` with the matching Playwright browsers installed. Reverse the two names to switch host and guest roles.
 
 ```sh
 npm ci --ignore-scripts

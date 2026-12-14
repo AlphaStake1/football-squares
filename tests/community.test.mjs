@@ -201,7 +201,7 @@ test('host guidance tracks the guest roster, capacity and quarter',()=>{
   assert.deepEqual([0,1,2,3,4].map(turn=>roomStage({locked:true,turn})),['play','play','half','stretch','final'])
 })
 
-test('room traffic is same-origin POST with no ambient credentials, redirect, referrer or query',async t=>{
+test('room traffic is a same-origin POST with only the site as referrer and no ambient credentials, redirect or query',async t=>{
   let request
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     request={url,...options}
@@ -215,7 +215,7 @@ test('room traffic is same-origin POST with no ambient credentials, redirect, re
   assert.equal(request.headers['Content-Type'],'application/json')
   assert.equal(request.mode,'same-origin')
   assert.equal(request.credentials,'omit')
-  assert.equal(request.referrerPolicy,'no-referrer')
+  assert.equal(request.referrerPolicy,'strict-origin')
   assert.equal(request.cache,'no-store')
   assert.equal(request.redirect,'error')
 })
