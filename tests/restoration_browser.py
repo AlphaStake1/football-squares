@@ -318,7 +318,15 @@ def drill_and_duel(page, base):
     page.goto(base+"#board")
     action(page,"zoom")
     expect(page.locator(".large-grid .tile")).to_have_count(100)
+    # A global reduced-motion transition used to animate the grid tracks
+    # for one frame. Check every square without waiting through a resize.
     assert page.locator(".tile").first.bounding_box()["width"]>=44
+    sizes=page.locator(".large-grid .tile").evaluate_all("""tiles=>tiles.map(tile=>{
+        const rect=tile.getBoundingClientRect();
+        return [rect.width,rect.height];
+    })""")
+    assert len(sizes)==100 and min(min(size) for size in sizes)>=44, sizes[:10]
+    assert page.locator(".large-grid .tiles").evaluate("el=>getComputedStyle(el).transitionDuration")=="0s"
     page.locator(".tile").first.focus()
     page.keyboard.press("End")
     page.keyboard.press("Space")
@@ -398,6 +406,13 @@ def drill_and_duel(page, base):
 
 def main():
     override = os.environ.get("GAME_BASE")
+    def timeouts(page, limit):
+        page.set_default_timeout(limit)
+        if override:
+            # Hosted asset loading depends on the connection. Keep local CI
+            # and interactive expectations on their original short limits.
+            page.set_default_navigation_timeout(30000)
+
     with (nullcontext(override) if override else server()) as site, sync_playwright() as pw:
         base = site if override else site + "/play/"
         browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)
@@ -408,7 +423,7 @@ def main():
             context.on("request", lambda req: errors.append("External request " + urlsplit(req.url).hostname)
                        if req.url.startswith("http") and urlsplit(req.url).netloc != urlsplit(base).netloc else None)
             page = context.new_page()
-            page.set_default_timeout(8000)
+            timeouts(page, 8000)
             if width == 1366:
                 wallet_flow(page, base)
                 credit_flow(context, page, base)
@@ -419,7 +434,7 @@ def main():
             assert not errors, errors
             context.close()
         page=browser.new_page(viewport={"width":320,"height":568},reduced_motion="reduce")
-        page.set_default_timeout(10000)
+        timeouts(page, 10000)
         page.on("pageerror",lambda err:errors.append(str(err)))
         keyboard_entry(page,base)
         assert not errors,errors
@@ -427,13 +442,13 @@ def main():
         page.close()
         for width in (320,1280):
             page=browser.new_page(viewport={"width":width,"height":786},reduced_motion="reduce")
-            page.set_default_timeout(6000)
+            timeouts(page, 6000)
             page.on("pageerror",lambda err:errors.append(str(err)))
             tier_flow(page,base)
             print(f"PASS {width} changing tiers preserves picks, draw and artwork, VIP upgrades a draft")
             page.close()
             page=browser.new_page(viewport={"width":width,"height":786},reduced_motion="reduce")
-            page.set_default_timeout(7500)
+            timeouts(page, 7500)
             page.on("pageerror",lambda err:errors.append(str(err)))
             drill_and_duel(page,base)
             assert not errors,errors

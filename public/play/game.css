@@ -370,7 +370,9 @@ dialog::backdrop{background:#15173193;backdrop-filter:blur(3px)}
   .field{padding-block:6px 9px}.ticket{padding-block:9px}
   .layout .legend{margin-top:9px}
 }
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
+/* A nonzero global duration also animates grid-template-columns on Zoom.
+   Reduced-motion players need all 100 hit targets at the new size immediately. */
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;scroll-behavior:auto!important;transition:none!important}}
 /* Keep the number row and column in view while players pan larger cells. */
 .grid-tools{display:flex;align-items:center;gap:14px;flex-shrink:0}
 .grid-tools .textbutton{gap:4px}
