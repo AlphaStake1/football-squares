@@ -315,7 +315,7 @@ const topics = {
     const current = count(g.state.tier)>0 ? `Your board uses ${g.state.tier} credits per square. ` : ''
     return `${current}Choose 5, 10, 20, 50, 100, 250, 500 or 1,000 practice credits. House boards at 100 and above require VIP access. Weekly credit boards allow five standard picks or ten with VIP. Check each room’s limit.`
   },['board','rewards'],['Check my balance','Show the board rules']),
-  fair:answer('right',g => g.room ? 'Look for the draw fingerprint in your room. The final checks the shuffled digits and simulated scores against the original draw. A matching result verifies this simulation only. If the check fails, save the quarter and pause for Support.' : 'Same matchup and challenge, same draw and simulation. Your picks, marker and level don’t steer the score. Use Verify to follow the result. A shared challenge is a practice game, so anyone who already played can know the ending.',
+  fair:answer('right',g => g.room ? 'Look for the draw fingerprint in your room. The final checks the shuffled digits and simulated scores against the original draw. A matching result verifies this simulation only. If the check fails, save the quarter and pause for Support.' : 'New practice boards draw digits when you lock and a score when you play each quarter. Your picks and markers don’t steer it. Verify checks a local replay. Legacy games and completed rematches can have a known ending.',
     ['verify','rules'],['Check my replay','Report bad behavior']),
   diagnose:answer('patch',g => {
     if (g.room) return 'Open the final in this room to check the draw. If verification fails, keep the room open and record the quarter and message without the invite code. Opening Verify from the main menu checks a local game instead.'

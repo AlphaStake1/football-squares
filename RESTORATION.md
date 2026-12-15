@@ -26,7 +26,7 @@ This guide maps the 32 areas identified in the earlier release comparison to the
 | Tiered Quick Pick | Schedule → Compare tiers | Review casual, regular and high-roller options. Change tier on the draft keeps the picks, artwork and draw. A practice entry requires confirmation before credits are recorded. The wallet can recover a locked credit entry after an interrupted save. |
 | Scoring variants | Game log | Inspect direct, reverse, plus five and reverse plus five. Ties split the last share across regulation Q4 and overtime. Quarter calls still compare four scoring intervals. Try an example gives four guided practice answers. |
 | House and community rules | More → How to play | House boards use 95 or 97 seats and a full-pool guarantee. Community boards require 97 and handle unclaimed shares separately. Crowd seats are simulated. |
-| Randomness proofs | More → Verify draw | Review a SHA-256 commitment and replay all scoring periods. Local seeds can be inspected. This cannot certify a wager or an official result. |
+| Randomness proofs | More → Verify draw | Each new practice game draws digits at lock and one score per advance. Compare the SHA-256 opening fingerprint and replay the final receipt. The guide labels legacy draws. Device owners can replace local data. Shared rooms commit before picks and reveal after the final. |
 
 ## Competition and progression
 

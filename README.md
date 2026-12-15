@@ -11,8 +11,16 @@ Run `node tools/local.mjs` with Node 22 or later and open [the game](http://loca
 1. **Play a board.** Pick up to three squares in Quick play or select a week in Schedule. A scheduled board allows five picks, or ten with a free VIP pass on a credit board. Tap a pick again to release it. Keyboard players can use arrows, Home, End, Space and Enter. Zoom enlarges the squares and keeps the axis digits visible. Fit restores the full grid. Use Change tier on a weekly draft to keep your picks when switching credit levels.
 2. **Read the result.** Lock to reveal a shuffled digit on each row and column. At 17–13, follow home 7 across the top and away 3 down the side. Their intersection wins. Open the game log for reverse and plus-five scoring, or Verify draw for the replay data. Try an example walks you through all four scoring patterns. Replays have a separate slot so you can still inspect the first result.
 3. **Build a locker.** Create a marker in Studio. Use your own art, choose from the collection or try a made-up signature. The pick panel can assign a different marker to each square. Original contributions stay in your browser.
-4. **Play with others.** Choose Game night for 2–4 people on one device, Challenge for independent replays, or Lounge → Host a board for a private room with up to 20 participants. Each player picks at least one square and marks Ready. The host locks the board and plays the quarters. Each verified finish earns XP and season progress. Everyone can earn extra practice credits by reacting before the final. Open the final on each device before the host closes the room.
+4. **Play with others.** Choose Game night for 2–4 people on one device, Challenge to compare two sets of picks on a fresh draw, or Lounge → Host a board for a private room with up to 20 participants. Each player picks at least one square and marks Ready. The host locks the board and plays the quarters. Each verified finish earns XP and season progress. Everyone can earn extra practice credits by reacting before the final. Open the final on each device before the host closes the room.
 5. **Keep playing.** Try Field Goal, Route Rush and Score Snap in the Arcade. Season passes simulate a conference with standings, catch-up games and trophy points. Choose More → Beat the crew to play against one of twelve guides. Direct hits decide the match. Quarter predictions break ties if you make at least one call. Ask opens the illustrated coaching staff. All advice is generated locally from game rules.
+
+## What a draw means
+
+A new practice board stores its public ID and choices while you pick. Locking draws the row and column digits. Each press of Play draws that quarter independently, so you can make a call without a later score already sitting in the save. The scheduled crowd estimate uses a separate calculation. Each new season pass generates its own game results as you advance. The shared playoff bracket sets the matchups only.
+
+New challenge links include the nickname, matchup, picks and any weekly pick limit. The recipient compares both sets of picks on their device. A weekly invitation has a separate free slot and leaves a weekly credit entry intact. The daily card shares a matchup, with an independent draw on each device. A saved rematch repeats a finished draw for practice. Boards and links marked **Legacy** retain the original predictable simulation.
+
+Keep the opening fingerprint from **Verify draw** to compare against the downloaded final receipt. The check replays the axes and all scoring periods. Local practice can be edited by the device owner. For a shared game, an invite room holds its draw on the server, publishes a fingerprint before anyone picks and reveals the draw after the final. The local season standings are a simulation against computer players.
 
 ## Data and privacy
 
@@ -41,7 +49,7 @@ npm ci --ignore-scripts
 npm run build
 ```
 
-The static Next.js export preserves older navigation links. The release check validates the public artwork hashes and excludes historic unused media from the generated export. Review rights and branding before adding any new public image to `tools/reviewed-art.json`. Netlify runs the room function. GitHub Pages serves only `public/play` and supports single-device games, challenge links and local host training. It cannot create live rooms. The workflow publishes Pages only from `main` after checks pass.
+The static Next.js export preserves older navigation links. The release check validates the public artwork hashes and excludes historic unused media from the generated export. Review rights and branding before adding any new public image to `tools/reviewed-art.json`. Netlify runs the room function. GitHub Pages serves only `public/play` and supports single-device games, challenge links and local host training. It cannot create live rooms. Publishing Pages requires a manual run on `main` after checks pass.
 
 ## Credits
 

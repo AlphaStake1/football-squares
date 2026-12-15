@@ -1,6 +1,7 @@
-import { createGame, lock, restoreGame } from './engine.mjs';
+import { createGame, createFreshGame, lock, lockWithDraw, restoreGame } from './engine.mjs';
 import { restoreParty } from './party.mjs';
-import { fixturesForWeek, getFixture } from './season-fixtures.mjs';
+import { getFixture, matchesFixture, practiceId, publicFill } from './season-fixtures.mjs';
+import { boardAliases, decodeTicket } from './bank.mjs';
 import { terms, tiers } from './pool.mjs';
 import { randomHex } from './proof.mjs';
 import { restoreDuel } from './crew-duel.mjs';
@@ -14,28 +15,36 @@ const validHex = (s,len) => typeof s==='string' && s.length===len && /^[a-f0-9]+
 export const progress = s => !!(s.game.picks.length || s.party || s.config.fixture || s.rival || s.duel);
 // A replay owns a separate free slot. The first final keeps its draw proof,
 // credit breakdown and markers when a player accepts a rematch.
-export const keyOf = s => (s.config.replay?'replay:':'')+(s.config.fixture || boardKey(s.game));
+export const isFriendly = s => !!(s.config.friendly && s.rival && s.config.fixture && s.game.version===3);
+const slot = s => (isFriendly(s)?'friendly:':'')+(s.config.fixture || boardKey(s.game));
+export const keyOf = s => (s.config.replay?'replay:':'')+slot(s);
+const filling = (f,game,min) => !min ? 0 :
+  game.version===3 ? publicFill(f,min) : min+(game.seed%(101-min));
 
-export function createSession(seed=randomSeed(),match=0,f=null,tier=0,rival=null,party=null,vip=false) {
+export function createSession(seed=randomSeed(),match=0,f=null,tier=0,rival=null,party=null,vip=false,version=3) {
+  if(version!==1 && version!==3)throw new TypeError('Unrecognized board version.');
   const fixture = getFixture(f?.id);
-  const game = createGame(fixture?.seed??seed,fixture?.match??match,fixture?(vip || rival?.limit===10 ? 10 : 5):3);
+  const create = version===3 ? createFreshGame : createGame;
+  const id = fixture ? (version===3 ? practiceId(fixture) : fixture.seed) : seed;
+  const game = create(id,fixture?.match??match,fixture?(vip || rival?.limit===10 ? 10 : 5):3);
   const amount = fixture && !rival && !party && tiers.includes(tier) ? tier : 0;
   const min = amount ? terms(amount).min : 0;
   return { game, party, rival, award:0, calls:[], bonus:0, earned:null, config:{
     fixture:fixture?.id || '', tier:amount, vip:false, markers:{},
-    fill:amount?min+(game.seed%(101-min)):0, salt:randomHex(), digest:'',
+    fill:filling(fixture,game,min), salt:version===3?'':randomHex(), digest:'',
+    ...(version===3 ? {receipt:''} : {}),
   } };
 }
 // Switch an unlocked weekly ticket without changing its draw, calls, or artwork.
 // Returning null leaves the original ticket intact, even if a new cap is lower.
 export function switchTier(s,tier,vip=false) {
   const fixture=scheduled(s);
-  if(!fixture || s.rival || s.party || s.game.phase!=='picking' ||
+  if(!fixture || s.rival || s.party || s.config.replay || s.config.replayDraw || s.game.phase!=='picking' ||
      (tier!==0 && (!tiers.includes(tier) || (terms(tier).vipOnly && !vip))))return null;
   const limit=tier && vip?10:5;
   if(s.game.picks.length>limit)return null;
   const min=tier?terms(tier).min:0;
-  const fill=min?min+(s.game.seed%(101-min)):0;
+  const fill=filling(fixture,s.game,min);
   return {...s,game:{...s.game,limit},config:{...s.config,tier,fill}};
 }
 function readRival(r,game) {
@@ -43,14 +52,24 @@ function readRival(r,game) {
     !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]{0,17}$/u.test(r.name) ||
     !Array.isArray(r.picks) || !r.picks.length || r.picks.length>(game.limit||3)  ||
     new Set(r.picks).size!==r.picks.length || !r.picks.every(p=>num(p,99))) return null;
-  return {name:r.name,picks:r.picks,seed:r.seed,match:r.match};
+  return {name:r.name,picks:[...r.picks],seed:r.seed,match:r.match,...(game.version===3?{version:3}:{})};
+}
+
+function proofState(game,cfg) {
+  if(game.phase==='picking')return cfg.salt==='' && cfg.digest==='' && cfg.receipt==='';
+  const interrupted=game.phase==='playing' && game.quarters.length===0 && cfg.digest==='';
+  return validHex(cfg.salt,32) && (interrupted || validHex(cfg.digest,64)) &&
+    (game.phase==='final' ? validHex(cfg.receipt,64) : cfg.receipt==='');
+}
+function completeDraw(draw) {
+  return Array.isArray(draw) && draw.length===5 && Array.from(draw).every(x=>validHex(x,32));
 }
 export function recover(obj) {
   const game=restoreGame(obj?.game);
   if(!game)return null;
   const cfg=obj.config;
   const f=getFixture(cfg?.fixture);
-  if ((f && (game.match!==f.match || game.seed!==f.seed)) || (!!f !== ([5,10].includes(game.limit)))) return null;
+  if ((f && !matchesFixture(game,f)) || (!!f !== ([5,10].includes(game.limit)))) return null;
   let party=restoreParty(obj.party);
   if(party && (game.phase==='picking' ? party.turn>=party.players.length || game.picks.length :
     party.turn!==party.players.length || String(party.players[0].picks)!==String(game.picks))) party=null;
@@ -58,9 +77,23 @@ export function recover(obj) {
   // Use only the validated weekly draw. Without its limit a restored four-
   // to ten-square challenger is mistaken for an invalid Quick play result.
   if(rival && f)Object.assign(rival,{fixture:f.id,limit:game.limit});
-  const s=createSession(game.seed,game.match,f,cfg?.tier,rival,party);
+  const s=createSession(game.seed,game.match,f,cfg?.tier,rival,party,false,game.version??1);
   s.game=game;
   if(cfg?.replay===true && !s.config.tier && !party)s.config.replay=true;
+  if(game.version===3){
+    if(!cfg || cfg.fixture!==s.config.fixture || cfg.tier!==s.config.tier || cfg.fill!==s.config.fill ||
+      !proofState(game,cfg) || (cfg.replay===true && !s.config.replay))return null;
+    if(cfg.friendly===true){
+      s.config.friendly=true;
+      if(!isFriendly(s))return null;
+    }
+    s.config.receipt=cfg.receipt;
+  }
+  if(cfg?.replayDraw!==undefined){
+    if(!s.config.replay || game.version!==3 || !completeDraw(cfg.replayDraw) ||
+      game.draw.some((value,i)=>value!==cfg.replayDraw[i]))return null;
+    s.config.replayDraw=[...cfg.replayDraw];
+  }
   if(!rival&&!f&&!party) {
     const duel=restoreDuel(obj.duel);
     if(duel)s.duel={id:duel.id,nonce:duel.nonce};
@@ -96,14 +129,14 @@ function decode(raw) {
   let x;
   try { x=JSON.parse(raw); } catch { return; }
   const current=recover(x);
-  if(!current)return;
-  const seen=new Set([keyOf(current)]);
+  const seen=new Set(current?[keyOf(current)]:[]);
   const other=[];
   if(Array.isArray(x?.other)) for(const raw of x.other.slice(0,350)){
     const s=recover(raw);
     if(s && !seen.has(keyOf(s)) && progress(s)){other.push(s);seen.add(keyOf(s));}
   }
-  return {current,other,sound:x?.sound===true};
+  if(!current && !other.length)return;
+  return {current:current || other.shift(),other,sound:x?.sound===true};
 }
 export function loadBoards(){
   let raw=null;
@@ -122,41 +155,92 @@ function trim(current,list){
     return s.game.phase!=='final'||++done<=12;
   });
 }
-export function selectBoard(book,session) {
-  if(!session.config.tier && !session.party && session.game.phase==='picking' &&
-    entries(book).some(s=>s.game.phase==='final' && !s.config.replay && boardKey(s.game)===boardKey(session.game))){
-    session.config.replay=true;
+export function selectBoard(book,session,{fresh=false}={}) {
+  if(!session.config.tier && !session.party && session.game.phase==='picking'){
+    const original=entries(book).find(s=>s.game.phase==='final' && !s.config.replay &&
+      slot(s)===slot(session) && s.game.version===session.game.version);
+    if(original){
+      session.config.replay=true;
+      if(!fresh && session.game.version===3 && !session.config.replayDraw && completeDraw(original.game.draw))
+        session.config.replayDraw=[...original.game.draw];
+    }
   }
   book.other=trim(session,entries(book));
   book.current=session;
 }
+// A rare storage failure can leave a locked or picking board beside an
+// already paid journal. Prefer the exact last final retained with the award.
+// Older snapshots can still replay the club transcript for free.
+function recoverSettled(book,bank,seen,history) {
+  let restored=0, backup;
+  if(bank.recovery)try { backup=recover(JSON.parse(bank.recovery)); } catch { /* Ignore damaged recovery data. */ }
+  if(backup?.game.phase==='final' && backup.config.tier && !backup.config.replay &&
+      seen.has('prize:'+boardKey(backup.game)) && seen.has('entry:'+boardKey(backup.game))){
+    const saved=entries(book).find(s=>keyOf(s)===keyOf(backup));
+    if(saved && saved.game.phase!=='final'){
+      if(saved===book.current)book.current=backup;
+      else book.other[book.other.indexOf(saved)]=backup;
+      restored++;
+    } else if(!saved && !progress(book.current)){
+      book.current=backup;
+      restored++;
+    }
+  }
+  for (const s of entries(book)) {
+    if(!s.config.fixture || s.config.replay || s.game.phase==='final')continue;
+    const prior=history.find(g=>g.fixture===s.config.fixture && !!g.friendly===isFriendly(s) &&
+      g.version===s.game.version && g.seed===s.game.seed);
+    const paid=!isFriendly(s) && boardAliases(s.game).some(key=>seen.has('prize:'+key));
+    if(!paid && (!prior || s.config.tier))continue;
+    const same=prior && completeDraw(prior.draw) && s.game.draw?.every((v,i)=>v===prior.draw[i]);
+    if(s.game.version===3 && s.game.phase==='playing' && !same){
+      // Do not finish a settled board from a different prefix.
+      s.game={...createFreshGame(s.game.seed,s.game.match,s.game.limit),picks:s.game.picks};
+      Object.assign(s.config,{salt:'',digest:'',receipt:''});
+      s.calls=[];
+    }
+    Object.assign(s.config,{tier:0,fill:0,replay:true});
+    if(same)s.config.replayDraw=[...prior.draw];
+    restored++;
+  }
+  if(restored)book.other=trim(book.current,book.other);
+  return restored;
+}
+
 // A credit entry and the board are separate storage records. If the tab
 // closed after a debit, rebuild the locked board from the unpaid receipt.
 // Accept only exact fingerprints of real scheduled games and legal picks.
-export function recoverEntries(book,bank) {
+export function recoverEntries(book,bank,history=[]) {
   const pending = Object.entries(bank.tickets);
-  if(!pending.length)return 0;
-  const fixtures=new Map();
-  for(let week=1;week<=22;week++)for(const f of fixturesForWeek(week))fixtures.set('entry:'+boardKey(f),f);
   const seen=new Set(bank.seen);
-  let restored=0;
+  let restored=recoverSettled(book,bank,seen,history);
   for(const [id,receipt] of pending){
-    const f=fixtures.get(id);
-    if(!f || !seen.has(id) || seen.has('prize:'+boardKey(f)))continue;
-    const saved=entries(book).find(s=>keyOf(s)===f.id);
-    if(saved && saved.game.phase!=='picking')continue;
-    if(typeof receipt!=='string' || !/^\d+:\d+:[01]:\d{1,2}(,\d{1,2}){0,9}$/.test(receipt))continue;
-    const [rate,fill,mode,squares]=receipt.split(':');
-    const vip=mode==='1', tier=Number(rate), picks=squares.split(',').map(Number);
-    if(!tiers.includes(tier) || (!vip && (terms(tier).vipOnly || picks.length>5)) ||
-       new Set(picks).size!==picks.length)continue;
-    const session=createSession(f.seed,f.match,f,tier,null,null,vip);
-    if([tier,session.config.fill,mode,picks.join(',')].join(':')!==receipt)continue;
+    const ticket=decodeTicket(id,receipt);
+    if(!ticket || !seen.has(id) || boardAliases(ticket).some(key=>seen.has('prize:'+key)))continue;
+    const {seed,match,fixture,version,tier,vip,picks,limit,opening,salt,digest}=ticket;
+    const saved=entries(book).find(s=>keyOf(s)===fixture);
+    if(saved && saved.game.phase!=='picking'){
+      if(version===3 && !saved.config.digest && saved.game.draw?.[0]===opening && saved.config.salt===salt){
+        saved.config.digest=digest;
+        restored++;
+      }
+      continue;
+    }
+    const session=createSession(seed,match,getFixture(fixture),tier,null,null,limit===10,version);
     session.config.vip=vip;
-    session.game=lock({...session.game,picks});
+    const draft={...session.game,picks};
+    if(version===3){
+      session.game=lockWithDraw(draft,opening);
+      session.config.salt=salt;
+      session.config.digest=digest;
+    } else {
+      session.game=lock(draft);
+      if(saved && !saved.game.version){
+        session.config.salt=saved.config.salt;
+        session.config.digest=saved.config.digest;
+      }
+    }
     if(saved){
-      session.config.salt=saved.config.salt;
-      session.config.digest=saved.config.digest;
       for(const i of picks)if(saved.config.markers[i])session.config.markers[i]=saved.config.markers[i];
     }
     if(saved===book.current || !progress(book.current))selectBoard(book,session);

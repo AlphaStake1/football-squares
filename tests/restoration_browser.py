@@ -8,7 +8,7 @@ import os
 from contextlib import nullcontext
 from pathlib import Path
 from runpy import run_path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -154,7 +154,10 @@ def credit_flow(context, page, base):
         page.locator("[data-guide=proof]").click()
     data = json.loads(proof.value.path().read_text("utf-8"))
     assert len(data["quarters"]) == 4 and len(data["digest"]) == 64
-    assert "name" not in data and "picks" not in data
+    assert "name" not in data and "picks" not in data and "calls" not in data
+    assert data["version"] == 3 and len(data["receipt"]) == 64
+    assert "hit" not in json.dumps(data["quarters"]) and len(data["draw"]) == 5
+    assert data["draw"] == saved(page)["game"]["draw"]
     week(page, 1, 50)
     sn(page, fixture)
     expect(page.locator("#modal")).to_contain_text("Replay")
@@ -169,6 +172,9 @@ def credit_flow(context, page, base):
     assert saved(page, CLUB)["xp"] == club["xp"]
     assert saved(page, SEASON)["games"] == season["games"]
     assert saved(page)["config"]["replay"]
+    assert saved(page)["game"]["draw"] == data["draw"]
+    assert [(q["home"], q["away"]) for q in saved(page)["game"]["quarters"]] == [
+        (q["home"], q["away"]) for q in data["quarters"]]
     route(page, "active")
     page.locator('[data-list="credit"]').click()
     page.locator("[data-resume]").click()
@@ -210,8 +216,12 @@ def keyboard_entry(page, base):
     expect(advance).to_be_visible()
     restored=saved(page)
     assert restored["game"]["picks"]==picks and restored["game"]["phase"]=="playing"
-    for _ in range(4):
+    for turn in range(1, 5):
         advance.press("Enter")
+        page.wait_for_function("([key,n])=>JSON.parse(localStorage.getItem(key)).game.quarters.length===n",
+                               arg=[GAME, turn])
+        if turn < 4:
+            expect(advance).to_be_focused()
     expect(page.locator(".summary")).to_be_visible()
     finish=page.locator(".ticket [data-action=schedule]")
     expect(finish).to_be_focused()
@@ -429,6 +439,127 @@ def drill_and_duel(page, base):
     expect(page.locator(".cd-panel")).to_have_count(0)
 
 
+def challenge_flow(page, base):
+    page.goto(base + "#board")
+    week(page, 1, 10)
+    first_game(page)
+    initial = saved(page)
+    assert initial["config"]["tier"] == 10 and initial["game"]["limit"] == 5
+    assert initial["game"]["version"] == 3 and not initial["game"]["draw"]
+    route(page, "lounge")
+    page.locator('[data-club="play"]').click()
+    expect(page.locator(".tile")).to_have_count(100)
+    assert saved(page) == initial
+    action(page, "quick")
+    draft = saved(page)
+    assert not draft["game"]["draw"] and not draft["config"]["digest"]
+
+    # An unfixed board and a locked board share the same pick slip.
+    route(page, "lounge")
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', {value:undefined})")
+    page.locator('[data-club="share"]').click()
+    link = page.get_by_label("Challenge link", exact=True).input_value()
+    slip = json.loads(unquote(urlsplit(link).fragment.split("=", 1)[1]))
+    assert slip == {"version": 3, "name": "Rookie", "match": initial["game"]["match"],
+                    "picks": draft["game"]["picks"], "limit": 5, "fixture": draft["config"]["fixture"]}
+    route(page, "board")
+    action(page, "lock")
+    action(page, "accept")
+    expect(page.locator('[data-action="advance"]')).to_be_visible()
+    action(page, "predict")
+    before = saved(page)
+    assert len(before["game"]["draw"]) == 1 and before["calls"] == ["home"]
+    assert len(before["config"]["digest"]) == 64 and not before["config"]["receipt"]
+    action(page, "share")
+    assert page.locator("#link").input_value() == link
+    page.keyboard.press("Escape")
+    credits = saved(page, BANK)
+    page.goto(link)
+    expect(page.locator("#modalTitle")).to_have_text("Friend challenge")
+    assert not urlsplit(page.url).fragment
+    action(page, "accept")
+    expect(page.locator(".ticket")).to_contain_text("Friendly challenge")
+    friendly = saved(page)
+    assert friendly["config"]["friendly"] and not friendly["config"]["tier"]
+    assert not friendly["game"]["draw"] and not friendly["config"]["salt"]
+    assert friendly["rival"]["picks"] == draft["game"]["picks"]
+    action(page, "quick")
+    action(page, "lock")
+    expect(page.locator('[data-action="advance"]')).to_be_visible()
+    assert saved(page)["game"]["draw"] != before["game"]["draw"]
+    for turn in range(1, 5):
+        action(page, "advance")
+        page.wait_for_function("([key,n])=>JSON.parse(localStorage.getItem(key)).game.quarters.length===n",
+                               arg=[GAME, turn])
+        page.reload()
+        assert len(saved(page)["game"]["draw"]) == turn + 1
+    assert saved(page, BANK) == credits
+    assert not (saved(page, SEASON) or {}).get("games")
+    assert saved(page, CLUB)["boards"] == 1
+    route(page, "active")
+    page.locator('[data-list="credit"]').click()
+    page.locator("[data-resume]").click()
+    expect(page.locator('[data-action="advance"]')).to_be_visible()
+    assert saved(page)["game"] == before["game"]
+    assert saved(page)["config"] == before["config"]
+    assert saved(page)["calls"] == ["home"]
+    for turn in range(1, 5):
+        action(page, "advance")
+        page.wait_for_function("([key,n])=>JSON.parse(localStorage.getItem(key)).game.quarters.length===n",
+                               arg=[GAME, turn])
+    page.wait_for_function("key=>JSON.parse(localStorage.getItem(key)).entries[0].kind==='Prize'", arg=BANK)
+    assert len(saved(page, BANK)["entries"]) == 3
+    assert saved(page, CLUB)["boards"] == 2 and saved(page)["award"] > 0
+    assert [g["id"] for g in saved(page, SEASON)["games"]] == [draft["config"]["fixture"]]
+    route(page, "profile")
+    expect(page.locator(".club-match")).to_have_count(2)
+    fit(page)
+
+
+def settled_recovery(page, base):
+    page.goto(base + "#board")
+    for week_number, block_at in [(1, 0), (2, 3)]:
+        week(page, week_number, 10)
+        fixture = first_game(page)
+        action(page, "quick")
+        page.evaluate("""key=>{
+          const write=Storage.prototype.setItem;
+          window.denyBoard=false;
+          Storage.prototype.setItem=function(name,v){
+            if(window.denyBoard && name===key)throw new DOMException('Full','QuotaExceededError');
+            return write.call(this,name,v);
+          };
+        }""", GAME)
+        if not block_at:
+            page.evaluate("window.denyBoard=true")
+        action(page, "lock")
+        action(page, "accept")
+        expect(page.locator('[data-action="advance"]')).to_be_visible()
+        for turn in range(4):
+            if turn == block_at:
+                page.evaluate("window.denyBoard=true")
+            action(page, "advance")
+            if turn < 3:
+                expect(page.locator(".log button")).to_have_count(turn + 1)
+        expect(page.locator(".summary")).to_be_visible()
+        page.wait_for_function("key=>JSON.parse(localStorage.getItem(key)).entries[0].kind==='Prize'", arg=BANK)
+        assert len(saved(page)["game"]["quarters"]) == block_at
+        journal = saved(page, BANK)
+        history = saved(page, CLUB)["history"][0]
+        page.reload()
+        expect(page.locator(".summary")).to_be_visible()
+        recovered = saved(page)
+        assert recovered["config"]["fixture"] == fixture[5:]
+        assert recovered["game"]["draw"] == history["draw"]
+        assert recovered["game"]["picks"] == history["picks"]
+        assert recovered["config"]["tier"] == 10
+        assert saved(page, BANK) == journal
+        assert len(journal["entries"]) == 1 + 2 * week_number
+        route(page, "verify")
+        page.locator("[data-guide=verify]").click()
+        expect(page.locator("[data-verification]")).to_contain_text("Verified")
+
+
 def main():
     override = os.environ.get("GAME_BASE")
     def timeouts(page, limit):
@@ -441,6 +572,21 @@ def main():
     with (nullcontext(override) if override else server()) as site, sync_playwright() as pw:
         base = site if override else site + "/play/"
         browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)
+        page = browser.new_page(viewport={"width":360,"height":800}, reduced_motion="reduce")
+        errors = []
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        timeouts(page, 8000)
+        challenge_flow(page, base)
+        assert not errors, errors
+        print("PASS pick slips, fresh draws, interrupted friend game, weekly receipt and XP isolation")
+        page.close()
+        page = browser.new_page(viewport={"width":375,"height":800}, reduced_motion="reduce")
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        timeouts(page, 8000)
+        settled_recovery(page, base)
+        assert not errors, errors
+        print("PASS paid final recovers exactly from a stale draft and an interrupted fourth quarter")
+        page.close()
         for width in (1366, 320, 390):
             errors = []
             context = browser.new_context(viewport={"width":width, "height":850}, reduced_motion="reduce")

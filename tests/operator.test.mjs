@@ -3,12 +3,17 @@ import assert from 'node:assert/strict'
 import { aggregate, keys, counters, moveCase, snapshot } from '../tools/operator/model.mjs'
 import { createGame, advance, restoreGame, toggle, lock } from '../public/play/engine.mjs'
 import { periodResults } from '../public/play/scoring.mjs'
-import { commitment, verifyDraw } from '../public/play/proof.mjs'
-import { fixturesForWeek, getFixture } from '../public/play/season-fixtures.mjs'
+import { commitment, drawCommitment, drawReceipt, verifyDraw } from '../public/play/proof.mjs'
+import { fixturesForWeek, getFixture, matchesFixture, practiceId } from '../public/play/season-fixtures.mjs'
+import { createSession, keyOf, recover } from '../public/play/sessions.mjs'
+import { boardAliases, decodeTicket } from '../public/play/bank.mjs'
 import { tiers, terms } from '../public/play/pool.mjs'
 import { makeServer } from '../tools/local.mjs'
 
-const api = { restoreGame, periodResults, verifyDraw, getFixture, tiers, terms }
+const api = {
+  restoreGame, getFixture, matchesFixture, recover, keyOf, boardAliases, decodeTicket,
+  periodResults, verifyDraw, drawCommitment, tiers, terms
+}
 const now = Date.UTC(2026, 11, 14)
 const health = { rooms: 3, failed: 1, requests: 7, upSince: now - 48000, name: 'ignored-test-value' }
 const check = (data, read = key => data[key] === undefined ? null : JSON.stringify(data[key])) =>
@@ -167,4 +172,109 @@ test('the operator distinguishes an original, its free replay and a true duplica
   const report=await check({[keys.boards]:{...row,other:[original,row]}})
   assert.deepEqual(report.boards.rows.map(r=>r.mode),['Replay','Crew duel','Replay'])
   assert.deepEqual(report.boards.rows.map(r=>r.issue),['','','Repeated board'])
+})
+
+async function weekly({ version = 3, tier = 20, turn = 0, vip = false } = {}) {
+  const [fixture] = fixturesForWeek(2)
+  const s = createSession(0, 0, fixture, tier, null, null, vip, version)
+  s.game = toggle(s.game, 35)
+  if (turn < 0) return s
+  s.game = lock(s.game)
+  s.config.vip = vip
+  s.config.salt = 'b5'.repeat(16)
+  s.config.digest = version === 3 ? await drawCommitment(s.game, s.config.salt) :
+    await commitment(s.game.seed, s.game.match, s.config.salt)
+  for (let i = 0; i < turn; i++) s.game = advance(s.game)
+  if (version === 3 && turn === 4) s.config.receipt = await drawReceipt(s.game, s.config.salt)
+  return s
+}
+
+function openJournal({ game:g, config:c }) {
+  const key = 'entry:' + g.seed + ':' + g.match
+  const base = [c.tier, c.fill, Number(c.vip), g.picks.join(',')]
+  const ticket = (g.version === 3 ? ['v3', ...base, g.limit, g.draw[0], c.salt, c.digest] : base).join(':')
+  return { cents:48000, seen:[key], tickets:{ [key]:ticket }, entries:[line('Entry', -2000, 48000)] }
+}
+
+test('V3 slots require a valid opening and a distinct final receipt at the right stage', async () => {
+  for (const [turn, state] of [[-1,'Before lock'],[0,'Opening matched'],[2,'Opening matched'],[4,'Verified']]) {
+    const s = await weekly({ turn, vip:true, tier:0 })
+    const inspect = async () => (await check({ [keys.boards]:s })).boards
+    const normal = await inspect()
+    assert.equal(normal.rows[0].sealed, state)
+    assert.equal(normal.verified, Number(turn === 4))
+    assert.equal(normal.broken, 0)
+    const raw = JSON.stringify(normal)
+    for (const value of [s.config.salt, s.config.digest, s.config.receipt, ...s.game.draw])
+      if (value) assert.ok(!raw.includes(value))
+    if (turn === 0) {
+      s.config.digest = ''
+      assert.equal((await inspect()).rows[0].sealed, 'Pending opening')
+    }
+    s.config[turn === 4 ? 'receipt' : 'digest'] = 'c'.repeat(64)
+    const failed = await inspect()
+    assert.equal(failed.broken, 1)
+    assert.equal(failed.verified, 0)
+  }
+})
+
+test('weekly practice IDs, incorrect draw prefixes and mixed receipts cannot pass as original results', async () => {
+  const s = await weekly({ turn:4, tier:0 })
+  const f = getFixture(s.config.fixture)
+  assert.equal(s.game.seed, practiceId(f))
+  const freed = structuredClone(s)
+  Object.assign(freed.config, { replay:true, replayDraw:[...s.game.draw] })
+  const friendly = structuredClone(s)
+  friendly.config.friendly = true
+  friendly.rival = { seed:s.game.seed, match:s.game.match, name:'Fixture', picks:[9] }
+  const list = { [keys.boards]:{ ...s, other:[freed,friendly] } }
+  assert.equal((await check(list)).boards.verified, 3)
+  freed.config.replayDraw[1] = 'ee'.repeat(16)
+  assert.equal((await check(list)).boards.broken, 1)
+  s.game.seed = f.seed
+  assert.equal((await check(list)).boards.rows[0].issue, 'Fixture mismatch')
+  const old = await weekly({ version:1, turn:4 })
+  old.config.receipt = 'fd'.repeat(32)
+  assert.equal((await check({ [keys.boards]:old })).boards.verified, 0)
+})
+
+test('a malformed fixture is isolated and cannot hide another valid board', async () => {
+  const valid = await weekly({ turn:4, tier:0 })
+  const damaged = structuredClone(valid)
+  damaged.config.fixture = { toString:0 }
+  const report = await check({ [keys.boards]:{ ...damaged, other:[valid] } })
+  assert.deepEqual(report.boards.rows.map(row => row.issue), ['Fixture mismatch',''])
+  assert.equal(report.boards.verified, 1)
+})
+
+test('open weekly tickets match their local board and remain recoverable without a saved board', async () => {
+  for (const version of [1,3]) {
+    const s = await weekly({ version, turn:1 })
+    const bank = openJournal(s)
+    const result = await check({ [keys.boards]:s, [keys.journal]:bank })
+    assert.deepEqual(result.issues, [])
+    assert.deepEqual((await check({ [keys.journal]:bank })).issues, [])
+    const [key] = bank.seen
+    assert.ok(!JSON.stringify(result).includes(bank.tickets[key]))
+    // A valid ticket for a different pick is still the wrong ticket.
+    bank.tickets[key] = bank.tickets[key].replace(':35', ':34')
+    const changed = await check({ [keys.boards]:s, [keys.journal]:bank })
+    assert.equal(changed.boards.rows[0].issue, 'Practice entry mismatch')
+  }
+})
+
+test('a well-formed wrong opening checksum and cross-version charges are visible even without board storage', async () => {
+  const s = await weekly()
+  const bank = openJournal(s)
+  const [key] = bank.seen
+  bank.tickets[key] = bank.tickets[key].slice(0,-64) + '0'.repeat(64)
+  assert.ok(decodeTicket(key, bank.tickets[key]))
+  const failed = await check({ [keys.journal]:bank })
+  assert.match(failed.issues[0][1], /opening fingerprint/)
+  const other = openJournal(await weekly({ version:1 }))
+  const both = openJournal(s)
+  both.seen.push(...other.seen)
+  Object.assign(both.tickets, other.tickets)
+  const duplicate = await check({ [keys.journal]:both })
+  assert.match(duplicate.issues[0][1], /both the legacy and V3/)
 })

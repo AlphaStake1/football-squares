@@ -1,4 +1,6 @@
 import { fixturesForWeek, hash, simulate } from './season-fixtures.mjs'
+import { advanceWithDraw, createFreshGame, lockWithDraw, toggle } from './engine.mjs'
+import { randomHex } from './proof.mjs'
 import { periodResults } from './scoring.mjs'
 
 export const conferences = [
@@ -36,11 +38,53 @@ export function catchUp(missed, rates) {
   return Math.max(0, Math.floor(missed * Math.min(percentile(sorted, 0.4), percentile(sorted, 0.85))))
 }
 
+// A pass races simulated opponents on this device. The public bracket picks
+// the teams. New passes make an independent assignment, digit draw and four
+// score draws only as each game is resolved, including missed weeks at entry.
+// Old passes keep their original standings and assignments.
+function resolvedGames(pass, visit) {
+  for (let w = formats[pass.type].first; w <= pass.through; w++)
+    for (const f of fixturesForWeek(w)) visit(f)
+}
+
+export function resolvePass(pass, through) {
+  const next = { ...pass, through }
+  if (pass.version !== 3) return next
+  next.results = { ...pass.results }
+  resolvedGames(next, f => {
+    if (!Object.hasOwn(next.results, f.id)) next.results[f.id] = randomHex(96)
+  })
+  return next
+}
+
+export function restorePass(base, saved) {
+  if (!Object.hasOwn(saved, 'version')) return Object.hasOwn(saved, 'results') ? null : base
+  const data = saved.results
+  if (saved.version !== 3 || !data || typeof data !== 'object' || Array.isArray(data)) return null
+  const results = {}
+  let complete = true
+  resolvedGames(base, ({ id }) => {
+    const row = data[id]
+    if (typeof row === 'string' && /^[0-9a-f]{192}$/.test(row)) results[id] = row
+    else complete = false
+  })
+  return complete && Object.keys(data).length === Object.keys(results).length
+    ? { ...base, version: 3, results } : null
+}
+
+function passGame(f, pass) {
+  if (pass.version === undefined) return simulate(f)
+  const [, opening, ...quarters] = pass.results[f.id].match(/.{32}/g)
+  const game = createFreshGame(hash('season-pass/v3/' + pass.type + '/' + f.id), f.match)
+  return quarters.reduce(advanceWithDraw, lockWithDraw(toggle(game, 0), opening))
+}
+
 // A separate permutation per automatic, single-square competition. With no
 // player input, every square has exactly one owner including the simulated field.
 export function seatsFor(fixture, pass) {
   const seats = Array.from({ length: 100 }, (_, i) => i)
-  const key = [fixture.id, pass.type, pass.conference].join('/')
+  const key = pass.version === 3 ? pass.results[fixture.id].slice(0, 32) :
+    [fixture.id, pass.type, pass.conference].join('/')
   for (let i = 99; i > 0; i--) {
     const j = hash(key + '/' + i) % (i + 1)
     const temp = seats[j]
@@ -55,7 +99,7 @@ const mascots = ['Runners', 'Whistles', 'Otters', 'Hawks', 'Rockets', 'Cats', 'B
 const simName = i => adjectives[Math.floor(i / 10)] + ' ' + mascots[i % 10]
 
 function gameStats(fixture, pass) {
-  const game = simulate(fixture)
+  const game = passGame(fixture, pass)
   const hits = periodResults(game, fixture.round).flatMap(period => period.hits)
   const earned = Array(100).fill(0)
   const matches = Array(100).fill(0)
@@ -67,7 +111,7 @@ function gameStats(fixture, pass) {
   return { game, earned, matches, seats }
 }
 
-// Rerun only the public seed data, never accept a score or a rank from storage.
+// Replay the resolved games. Never accept a score or rank from storage.
 const byRank = (a, b) => b.green - a.green || b.hits - a.hits || a.tie - b.tie
 
 export function standings(pass, selectedWeek = pass.through) {
@@ -93,7 +137,7 @@ export function standings(pass, selectedWeek = pass.through) {
       if (week === selectedWeek && week >= pass.joined) {
         const { home, away } = game.quarters.at(-1)
         receipts.push({
-          fixture, home, away,
+          fixture, home, away, game,
           entries: seats.slice(0, pass.count).map(square => ({ square, green: earned[square] })),
         })
       }

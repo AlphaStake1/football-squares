@@ -183,7 +183,9 @@ function sidebar(state,picks) {
       <div class="row"><h2>${party?esc(party.players[party.turn]?.name||party.players[0].name)+'’s picks':'Your picks'}</h2>
       ${picking && fixture && !rival && !state.replay?`<button class="textbutton tier-edit" data-action="tiers">Change tier ${icon('down',14)}</button>`:''}
       <span class="count">${n} / ${limit}</span></div>
+      ${game.version!==3?'<p><b>Legacy draw</b> · Replays the original simulation.</p>':''}
       ${state.replay?'<p><b>Free replay</b> · Your first result keeps its rewards.</p>':''}
+      ${config.friendly&&!state.replay?'<p><b>Friendly challenge</b> · Compare picks separately from your weekly board.</p>':''}
       ${rival?`<p>Challenge from <strong>${esc(rival.name)}</strong></p>`:''}
       <div class="slots ${limit===10?'five ten':limit===5?'five':''}">${slots}</div>
       <p>${picking?`Choose 1–${limit} squares. Lock in to reveal the digits.`:'Home digit first, then away.'}</p>

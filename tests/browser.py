@@ -108,6 +108,7 @@ def challenge(page, url):
     incoming = [22, 0, "Captain", [65, 68]]
     page.goto(url + "#challenge=" + quote(json.dumps(incoming)))
     expect(page.locator("#modalTitle")).to_have_text("Friend challenge")
+    expect(page.locator("#modal")).to_contain_text("Legacy draw")
     assert not urlsplit(page.url).fragment
     page.locator("[data-action=accept]").click()
     page.locator("[data-action=quick]").click()
@@ -257,11 +258,19 @@ def game_night(page):
             page.reload()
             assert saved(page) == previous
         click("lock")
+    # All twelve picks can already be visible before the async lock completes.
+    expect(page.locator('[data-action="advance"]')).to_be_visible()
     expect(page.locator(".tile[data-seat]")).to_have_count(12)
+    opening = saved(page)
+    assert len(opening["game"]["draw"]) == 1 and len(opening["config"]["digest"]) == 64
     page.reload()
+    assert saved(page) == opening
     expect(page.locator(".seat")).to_have_count(4)
-    for _ in range(4):
+    for turn in range(1, 5):
         click("advance")
+        page.wait_for_function("([key,n])=>JSON.parse(localStorage.getItem(key)).game.quarters.length===n",
+                               arg=[BOARD, turn])
+        assert len(saved(page)["game"]["draw"]) == turn + 1
     game = saved(page)["game"]
     assert game["phase"] == "final"
     for seat in saved(page)["party"]["players"]:

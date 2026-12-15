@@ -15,9 +15,10 @@ export const rounds = [
   { week: 22, round: 'SB', name: 'Final', factor: 5 },
 ]
 const byId = new Map()
+const byBoard = new Map()
 
-// Seeds shared with play mode. The board, the playoff bracket and the automatic
-// season passes all see the very same football game, regardless of player picks.
+// The fixed season-pass field and playoff bracket still use the legacy seeds.
+// New weekly boards use a public identifier unrelated to their random draw.
 export function hash(value) {
   let n = 2166136261
   for (const c of value) n = Math.imul(n ^ c.charCodeAt(0), 16777619)
@@ -25,6 +26,23 @@ export function hash(value) {
   n = Math.imul(n, 0x7feb352d)
   n ^= n >>> 15
   return n >>> 0
+}
+
+export const practiceId = f => hash('practice-board/v3/' + f.id)
+export const publicFill = (f, min) => min ? min + hash('crowd/v3/' + f.id) % (101 - min) : 0
+export function matchesFixture(game, f) {
+  const fixture = getFixture(f?.id)
+  if (!fixture || game?.match !== fixture.match) return false
+  if (game.version === 3) return game.seed === practiceId(fixture)
+  return game.version === undefined && game.seed === fixture.seed
+}
+
+// Find both historical and current keys when a bare game is supplied without
+// its fixture metadata. This is for duplicate protection, never draw creation.
+export function fixtureForBoard(game) {
+  const key = game.seed + ':' + game.match
+  if (!byBoard.has(key) && !knockout) playoffs()
+  return byBoard.get(key) || null
 }
 
 function makeGame(week, away, home, kickoff = '', venue = '', seeding = {}) {
@@ -35,6 +53,8 @@ function makeGame(week, away, home, kickoff = '', venue = '', seeding = {}) {
     round: rounds[week - 19]?.round || '', ...seeding,
   })
   byId.set(id, game)
+  byBoard.set(game.seed + ':' + game.match, game)
+  byBoard.set(practiceId(game) + ':' + game.match, game)
   return game
 }
 

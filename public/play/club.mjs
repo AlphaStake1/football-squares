@@ -1,11 +1,12 @@
 // All scores and invitations are local, friendly challenges. They convey no authority.
-import { getFixture } from './season-fixtures.mjs'
+import { profileStore } from './profile-store.mjs'
+import { getFixture, matchesFixture, practiceId } from './season-fixtures.mjs'
 import { coachRoster } from './coach-playbook.mjs'
 import { scoringPeriods } from './scoring.mjs'
 const matchup = (g,teams) => getFixture(g.fixture) || teams[g.match]
 const validFixture = g => {
   const f = getFixture(g?.fixture)
-  return !!(f && f.seed === g.seed && f.match === g.match)
+  return !!f && matchesFixture(g, f)
 }
 const KEY = 'football-squares.club.v1'
 const DAY = 86400000
@@ -16,8 +17,9 @@ const number = (n, max) => valid(n, max) ? n : 0
 const seedOK = s => valid(s, 0xffffffff)
 const nameOK = s => typeof s === 'string' && s.length <= 18 && /^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]*$/u.test(s) && s.trim() === s
 const picksOK = (p,limit) => Array.isArray(p) && p.length <= limit && new Set(p).size === p.length && p.every(i => valid(i, 99))
-const boardOK = g => g && seedOK(g.seed) && valid(g.match, 3) && picksOK(g.picks, [5,10].includes(g.limit) && validFixture(g) ? g.limit : 3)
-const boardKey = g => `${g.seed}:${g.match}`
+const boardOK = g => g && (g.version === undefined || g.version === 3) && seedOK(g.seed) && valid(g.match, 3) && picksOK(g.picks, [5,10].includes(g.limit) && validFixture(g) ? g.limit : 3)
+// An invite has its own board and can never spend the weekly XP slot.
+const boardKey = g => (g.friendly === true && g.version === 3 && validFixture(g) ? 'friend:' : '') + g.seed + ':' + g.match
 const missions = [
   ['boards', 'Finish a board', 1],
   ['runs', 'Play two arcade rounds', 2],
@@ -38,15 +40,23 @@ const badges = [
 // Earlier scorecards have four recorded outcomes, even if the simulation
 // went to overtime. Keep their original numbers and XP when loading.
 const periodCount = entry => entry?.periods === 5 ? 5 : 4
+function replayDetails(g) {
+  if (g.version !== 3) return {}
+  if (!Array.isArray(g.draw) || g.draw.length !== 5 ||
+      !Array.from(g.draw).every(v => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v))) return null
+  return { version:3, draw:[...g.draw], ...(g.friendly === true && validFixture(g) ? {friendly:true} : {}) }
+}
 function cleanEntry(g) {
   const periods = periodCount(g)
   if (!boardOK(g) || !g.picks.length || !valid(g.home, 999) || !valid(g.away, 999)
       || !valid(g.hits, periods) || !valid(g.day, 1000000)) return null
+  const saved = replayDetails(g)
+  if (!saved) return null
   const {seed,match,picks,home,away,hits,day} = g
   const crew = nameOK(g.crew?.name) && ['you','opponent','tie'].includes(g.crew?.winner) &&
     ['hits','calls','tie'].includes(g.crew?.decidedBy)
     ? {name:g.crew.name,winner:g.crew.winner,decidedBy:g.crew.decidedBy} : null
-  return {seed,match,picks:[...picks],home,away,hits,periods,day,...(crew?{crew}:{}),...(validFixture(g)?{fixture:g.fixture,limit:g.limit===10?10:5}:{})}
+  return {...saved,seed,match,picks:[...picks],home,away,hits,periods,day,...(crew?{crew}:{}),...(validFixture(g)?{fixture:g.fixture,limit:g.limit===10?10:5}:{})}
 }
 const defeated = club => coachRoster.filter(g=>club.crewRecord?.[g.id]?.you>0).length
 function crewRecord(raw) {
@@ -65,7 +75,7 @@ function normalize(input) {
   const streak = last === utc() || last === utc()-1 ? number(x.streak) : 0
   const daily = x.daily?.day === utc() ? x.daily : {}
   const history = Array.isArray(x.history) ? x.history.slice(0,HISTORY).map(cleanEntry).filter(Boolean) : []
-  const seen = Array.isArray(x.seen) ? x.seen.filter(s => typeof s === 'string' && /^\d{1,10}:[0-3]$/.test(s)) : []
+  const seen = Array.isArray(x.seen) ? x.seen.filter(s => typeof s === 'string' && /^(?:friend:)?\d{1,10}:[0-3]$/.test(s)) : []
   const boards = number(x.boards)
   const periods = valid(x.periods,boards*5) && x.periods>=boards*4 ? x.periods : boards*4
   const duelSize = periodCount(x.duel)
@@ -79,31 +89,14 @@ function normalize(input) {
     daily:{day:utc(), boards:number(daily.boards), runs:number(daily.runs), full:number(daily.full)}
   }
 }
-let memory = null
-let sessionOnly = false
-export function loadClub() {
-  if (!sessionOnly) {
-    try { memory = JSON.parse(localStorage.getItem(KEY)) }
-    catch { /* Keep the last good snapshot when storage is inaccessible. */ }
-  }
-  return normalize(memory)
-}
-export function saveClub(club) {
-  memory = normalize(club)
-  try {
-    localStorage.setItem(KEY, JSON.stringify(memory))
-    sessionOnly = false
-    return true
-  } catch {
-    sessionOnly = true
-    return false
-  }
-}
+const clubStore = profileStore(KEY,normalize)
+export const loadClub = clubStore.read
+export const saveClub = clubStore.write
 // Opening an invitation often creates another tab. Refresh before recording a
 // round so the older tab preserves progress already saved by the new one.
 function refresh(club) {
   const latest = loadClub()
-  if (memory) Object.assign(club,latest)
+  if (clubStore.hasValue()) Object.assign(club,latest)
 }
 function reward(c, base, events) {
   const today = utc()
@@ -169,7 +162,7 @@ export function recordRoomFinish(club, room) {
   return creditBoard(club,key,periods.length,hits,picks.length)
 }
 
-export function recordGame(club, game, challenger, calls = [], crew) {
+export function recordGame(club, game, challenger, calls = [], crew, {replay=false} = {}) {
   if (!boardOK(game) || game.phase !== 'final' || !game.picks.length || !validFinal(game.quarters)) return 0
   refresh(club)
   const key = boardKey(game)
@@ -178,15 +171,22 @@ export function recordGame(club, game, challenger, calls = [], crew) {
   const count = p => outcomes.filter(q => p.includes(q.index)).length
   const hits = count(game.picks)
   const original = club.history.find(g => boardKey(g) === key)
-  const rival = boardOK(challenger) && nameOK(challenger.name) && boardKey(challenger) === key && challenger.picks.length
+  const rival = boardOK(challenger) && nameOK(challenger.name) && challenger.seed === game.seed && challenger.match === game.match && challenger.picks.length
     ? challenger : null
   if (rival || original) {
     const opponent = rival || original
     club.duel = {name:rival?.name || club.name,host:count(opponent.picks),guest:hits,periods}
   }
-  if (original || club.seen.includes(key)) { saveClub(club); return 0 }
+  const fixture = !game.friendly && validFixture(game) && getFixture(game.fixture)
+  const otherID = fixture && (game.version === 3 ? fixture.seed : practiceId(fixture))
+  if (replay || original || club.seen.includes(key) || (fixture && club.seen.includes(otherID+':'+game.match))) {
+    saveClub(club)
+    return 0
+  }
   const {home,away} = game.quarters[3]
-  club.history = [cleanEntry({...game,home,away,hits,periods,day:utc(),crew}), ...club.history].slice(0,HISTORY)
+  const entry = cleanEntry({...game,home,away,hits,periods,day:utc(),crew})
+  if (!entry) return 0
+  club.history = [entry, ...club.history].slice(0,HISTORY)
   if(crew?.complete && coachRoster.some(g=>g.id===crew.id && g.name===crew.name) &&
     ['you','opponent','tie'].includes(crew.winner)){
     const totals=club.crewRecord[crew.id]??={you:0,opponent:0,tie:0}
@@ -206,23 +206,46 @@ function invitation(g, name) {
   if (!boardOK(g) || !g.picks.length || !nameOK(name)) throw new TypeError('Invalid challenge')
   const u = new URL(location.href)
   u.search = ''
-  u.hash = 'challenge=' + encodeURIComponent(JSON.stringify([g.seed,g.match,name,g.picks,...(validFixture(g)?[g.fixture,g.limit||5]:[])]))
+  // Keep a completed legacy replay portable. All new invites are pick slips.
+  // Never put an ID, an opening, a pending call or any scores in a v3 link.
+  const payload = g.version === undefined && finalGame(g)
+    ? [g.seed,g.match,name,g.picks,...(validFixture(g)?[g.fixture,g.limit||5]:[])]
+    : {version:3, match:g.match, name, picks:g.picks,
+        ...(validFixture(g) ? {fixture:g.fixture,limit:g.limit===10?10:5} : {})}
+  u.hash = 'challenge=' + encodeURIComponent(JSON.stringify(payload))
   return u.href
 }
 export async function shareGame(game, club) {
   return invitation(game,club.name)
+}
+function readPickSlip(data) {
+  if (data?.version !== 3 || !valid(data.match, 3) || !nameOK(data.name)) return null
+  const weekly = Object.hasOwn(data, 'fixture')
+  const f = weekly && getFixture(data.fixture)
+  const fields = ['version','match','name','picks',...(weekly ? ['fixture','limit'] : [])]
+  if (Object.keys(data).some(k => !fields.includes(k)) ||
+      (weekly && (!f || f.match !== data.match || ![5,10].includes(data.limit))) ||
+      !picksOK(data.picks,weekly ? data.limit : 3) || !data.picks.length) return null
+  return {version:3, match:data.match, name:data.name, picks:data.picks,
+    ...(weekly ? {fixture:f.id,limit:data.limit} : {})}
 }
 export function readChallenge() {
   try {
     const h = location.hash
     if (!h.startsWith('#challenge=') || h.length > 512) return null
     const data = JSON.parse(decodeURIComponent(h.slice(11)))
-    if (!Array.isArray(data) || ![4,5,6].includes(data.length)) return null
+    if (!Array.isArray(data)) return readPickSlip(data)
+    if (![4,5,6].includes(data.length)) return null
     const [seed,match,name,picks,fixture,limit=5] = data
     const g = {seed,match,name,picks, ...(data.length>=5?{fixture,limit}:{})}
     if (data.length>=5 && (!validFixture(g) || ![5,10].includes(limit))) return null
     return nameOK(name) && boardOK(g) && picks.length ? g : null
   } catch { return null }
+}
+
+// The daily ID only tracks local completions, including older saves.
+export function dailyMatch(day = utc()) {
+  return {version:3,seed:Math.imul(day,2654435761)>>>0,match:day%4,picks:[]}
 }
 
 const paths = {
@@ -315,15 +338,15 @@ function lounge(c, recent, teams, today) {
   return `<section class="club-card club-ticket">
     <div class="club-row">${lbl(finished?'Last matchup':'Current matchup')}${icon('flag')}</div>
     <h2>${esc(away.abbr)} <em>AT</em> ${esc(home.abbr)}</h2>
-    <p>${finished ? 'Hand over the screen for a second try at the same game. Only the first result earns XP.' : canShare ? 'Invite a friend to the same simulation. Finish your board to unlock pass-and-play.' : 'Choose at least one square to challenge a friend. Finish your board to unlock pass-and-play.'}</p>
+    <p>${finished ? 'Hand over the screen for a second try at the same game. Only the first result earns XP.' : canShare ? 'Invite a friend to compare picks on a fresh draw. Finish your board to unlock pass-and-play.' : 'Choose at least one square to challenge a friend. Finish your board to unlock pass-and-play.'}</p>
     <div class="club-actions">${finished ? action('pass','Pass & play','go','club-primary') : ''}${canShare ? action('share','Share link','share',finished?'':'club-primary') : action('play','Choose squares','go','club-primary')}</div>
     <div data-fallback role="status"></div>
-    <p>Links include your nickname and picks. Friends play independently and compare results on their device.</p>
+    <p>Links include your nickname and picks. New links compare both sets on a fresh draw on your friend’s device. Completed legacy links replay their original scores.</p>
     ${c.duel ? `<div class="club-row club-duel">${lbl('Latest challenge · '+c.duel.periods+' periods')}<strong>${esc(c.duel.name)} ${c.duel.host} – ${c.duel.guest} You</strong></div>` : ''}
     </section>
     <section class="club-card club-span"><div class="club-row">
       <div>${lbl('Daily matchup')}<h2>${esc(teams[today.match].away.city)} vs ${esc(teams[today.match].home.city)}</h2>
-      <p>Everyone gets the same board today. ${rematch?'Already played. Rematches are for practice.':'Win a quarter for a 40 XP bonus.'}</p></div>
+      <p>Same matchup today. Your device draws its own digits and scores. ${rematch?'Already played. Rematches are for practice.':'Win a quarter for a 40 XP bonus.'}</p></div>
       ${action('daily',rematch?'Play again':'Play daily','go','club-primary')}</div></section>`
 }
 
@@ -378,7 +401,7 @@ export function mountClub(root,{club:c,game,teams,onPlay,onChange,view,extras,on
   const {signal} = controller
   let recent, today, displayed
   function render(live = false) {
-    today = {seed:Math.imul(utc(),2654435761)>>>0,match:utc()%4,picks:[]}
+    today = dailyMatch()
     const current = typeof game === 'function' ? game() : game
     displayed = new Map(c.history.map(entry => [boardKey(entry),entry]))
     recent = (finalGame(current) && current) || c.history[0] || current || today
@@ -388,7 +411,7 @@ export function mountClub(root,{club:c,game,teams,onPlay,onChange,view,extras,on
       ${extras?.()||''}${isProfile?profile(c):lounge(c,recent,teams,today)}
       ${dailyCard(c)}
       ${isProfile?awards(c)+rivals(c):''}
-      ${historyCard(c,teams)}</div><p class="club-note">${sessionOnly ? 'Storage unavailable. Progress lasts for this session only.' : 'Scores and progress stay in this browser.'} Day boundaries use UTC.</p></div>`
+      ${historyCard(c,teams)}</div><p class="club-note">${clubStore.temporary() ? 'Storage unavailable. Progress lasts for this session only.' : 'Scores and progress stay in this browser.'} Day boundaries use UTC.</p></div>`
     if (live) refreshCards(root, html)
     else root.innerHTML = html
   }
@@ -425,10 +448,12 @@ export function mountClub(root,{club:c,game,teams,onPlay,onChange,view,extras,on
     const [task,key] = btn.dataset.club.split('-')
     const g = key === undefined ? recent : displayed.get(key)
     if (!g) return
-    if (task === 'play') return onPlay(g.seed,g.match)
-    if (task === 'daily') return onPlay(today.seed,today.match)
+    if (task === 'play') return onPlay(g.seed,g.match,null,g)
+    if (task === 'daily') { const daily = dailyMatch(); return onPlay(daily.seed,daily.match,null,daily) }
     if (task === 'pass' || task === 'replay') {
-      return onPlay(g.seed,g.match,{seed:g.seed,match:g.match,name:c.name,picks:[...g.picks],...(validFixture(g)?{fixture:g.fixture,limit:g.limit===10?10:5}:{})})
+      return onPlay(g.seed,g.match,{seed:g.seed,match:g.match,name:c.name,picks:[...g.picks],
+        ...(g.version === 3 ? {version:3} : {}),
+        ...(validFixture(g)?{fixture:g.fixture,limit:g.limit===10?10:5}:{})},g)
     }
     if (task !== 'share') return
     const status = btn.closest('section').querySelector('[data-fallback]')
