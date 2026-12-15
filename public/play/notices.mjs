@@ -1,26 +1,52 @@
-// Preview-specific player notices. The older paid-game provisions require a
-// separate operator review before any public service or financial launch.
+// Playtest facts only. See PLAYTEST-REVIEW.md before a production release.
+const pending = '<strong>To be confirmed before release</strong>';
 const privacy = [
-  ['Your browser', 'The game stores a nickname, boards and picks, scores, streaks, progress, practice credits, coaching preferences, artwork, favorite city and room access on this browser when storage is available. Progress is tied to this site address and device. A different preview or browser may start fresh. A shared browser also shares these saves.'],
-  ['Private rooms', 'Creating or joining a room sends your chosen nickname, a built-in marker ID when selected, pass status, picks, ready state, preset reactions and room settings to this site’s room service. Room members see one another’s selections and activity. The host can manage invitations and remove guests before kickoff. Use a nickname and a room title that reveal no personal details.'],
-  ['Links grant access', 'An invitation carries a room key and an admission code in its link fragment. The game removes that fragment from the address bar, then uses a same-site request. The browser can send this site’s origin as the referrer without the page path or invite link. Anyone with the link can preview the room title and join while it is open. Never post it publicly. Hosts can renew it. Your separate seat access stays on this device. A room member may keep a screenshot or a copy.'],
-  ['Room retention', 'Access ends 24 hours after creation. A host can close the room earlier. A guest can leave. Before kickoff this removes the seat. After kickoff the game removes the nickname and marker and keeps anonymous picks, pass and participation status to score the game. On Netlify, the service stores encrypted room records for this preview. Expired records are removed on access or during cleanup when another room opens. Encrypted data may remain longer during inactivity. The loopback practice server stores rooms in memory. A restart or a new deploy can end a room early.'],
-  ['Artwork and coaching', 'The studio processes drawings, signatures, imported images and short clips on your device. A saved prompt draft stays in this browser. Selecting Apply font checks only the typeface you chose on your device. Use a made-up signature. Locker links contain selected public artwork IDs and display settings. Custom files stay local unless you export or share them yourself. In-game assistants use local rules and the current game state. They do not send your questions to an AI service.'],
-  ['Other sharing', 'Challenge links include your nickname, simulation seed, matchup and picks. Recipients can read and forward them. Copying a link puts it on your clipboard. Drafts and downloaded files stay under your control. Saving or copying a draft does not deliver it to a support desk. External services and mail apps apply their own policies.'],
-  ['Optional location and wallet', 'If you request nearby teams and approve browser location, the game uses coordinates here to suggest cities. It saves the city you choose, not your coordinates. The optional account preview requests a public Solana account from your selected browser wallet. It displays a shortened snapshot in memory. The game does not store that address, send it to a room, or request signatures. Your browser and wallet provider may keep their own permission records.'],
-  ['Hosting', 'Page requests reach the hosting provider, such as Netlify or GitHub Pages. Providers may process technical request data, including IP addresses and browser information. Their logs and retention are separate from browser saves. The game has no advertising trackers, third-party analytics scripts or mailing-list registration.'],
-  ['Your controls', 'Change your nickname in Profile. Delete custom designs in the studio. For a room, leave or close it before erasing browser data so you still have the access key. Use the controls below to save a progress summary or delete Football Squares data on this device. This cannot recall links, downloaded copies or another person’s records. Close other tabs first to avoid restoring older saves.'],
-  ['Questions', 'This is an adult playtest. The operator has not verified a monitored public support or privacy address for this build. Use the support draft tool and deliver it to the person who invited you through a trusted channel. Never post private information in a public issue.'],
+  ['Your browser',
+    'This site uses browser storage for your nickname, boards, picks, scores, streaks, progress, practice credits, coaching preferences, artwork, favorite city and room access. Anyone using the same browser profile can access these saves. Another browser, device or site address has separate saves.',
+    'Local progress has no fixed deletion date. If a board fails to save, the practice journal can keep one backup of its final result, picks and calls until the next credit settlement or local erasure. Saves can be replaced, cleared or lost. If storage is unavailable, some changes last only in this tab.'],
+  ['Private rooms',
+    'This site’s room service receives room settings, nicknames, public marker IDs, VIP status, picks, readiness and preset reactions. Members see one another’s activity. Keep personal details out of nicknames and room titles.',
+    'In rooms with optional quarter calls, the service receives each sealed prediction or pass. Other players initially see only whether you responded. They see your choice when the quarter advances. Calls share the same encrypted room record and access limit.'],
+  ['Links grant access',
+    'An invitation carries a room key and an admission code after the # in the link. The game clears them from the address bar and sends them to this site’s room service. The browser can send this site’s origin as the referrer without the page path or invite link. Your browser saves a separate key for your seat.',
+    'Anyone with a valid invitation can preview the room and join while seats are open. Share privately. Hosts can renew invitations and remove guests before kickoff. Members can save copies or screenshots.'],
+  ['Room retention',
+    'Access ends 24 hours after creation. A host can close the room earlier. A guest who leaves before kickoff gives up their seat. After kickoff, leaving removes the nickname and marker. The room keeps anonymous picks, sealed calls, VIP status and participation for scoring.',
+    'To prevent a delayed request from reclaiming a seat, the room can keep up to 64 anonymous codes for departed guests. Renewing the invitation or starting the game clears these codes. The next departure at that limit renews the invitation automatically.',
+    'On Netlify, room records are encrypted. The service removes expired records on access or during cleanup when another room opens. Encrypted records may remain longer during inactivity. The local practice server keeps rooms in memory. A restart or new deployment can end a room early.'],
+  ['Artwork and coaching',
+    'Marker studio processes drawings, signatures, images and short clips on your device. Saved prompt drafts stay in this browser. Apply font checks only the typeface you choose. Use a made-up signature. Locker links contain selected public artwork IDs and locker style. Custom designs stay local unless you share them yourself.',
+    'Character guides use local rules and game state. The game does not send questions to an AI service. Anything you paste into another app follows that app’s policies.'],
+  ['Challenges and copies',
+    'New challenge links share only your nickname, matchup, picks and any applicable pick limit. Each recipient plays an independent draw. These links contain no outcome seed. Older links may include a replay seed that reproduces the original draw. Sharing a completed legacy game also includes its replay seed.',
+    'Recipients can read and forward links. Copying uses your clipboard. Downloads and copies can remain after you erase game data.'],
+  ['Optional location and wallet',
+    'If you request nearby teams and allow location access, the game uses coordinates on this device to suggest cities. It saves only the city you choose.',
+    'The optional account preview requests a public Solana account from the browser wallet you select. It displays a shortened address in memory. The game does not save the address, share it with a room or request signatures. Hide account clears the preview. Manage permissions in your wallet and browser.'],
+  ['Hosting',
+    'Hosting providers such as Netlify or GitHub Pages may process IP addresses, browser information and other request data. Their logs and retention are separate from game saves. The game has no advertising trackers, third-party analytics scripts or mailing-list registration.'],
+  ['Your controls',
+    'Change your nickname in My profile or remove a design in Marker studio. Choose Erase game data to clear Football Squares saves for this site in this browser profile. This cannot delete shared room records, hosting logs, downloaded files or other people’s copies.'],
+  ['Questions and contacts',
+    pending,
+    'The operator and monitored support and privacy contacts are still unknown. No public contact address is listed for this playtest.',
+    'Choose Support draft to open the help tool. Copying or downloading a draft sends nothing. If you need help, share a short anonymous note with your organizer through a trusted channel. Leave out personal details, room links and account information.'],
 ];
 const terms = [
-  ['Scope and eligibility', 'These playtest rules describe this preview of Football Squares. The preview is intended for adults aged 18 or older where participation is permitted. Play is optional. If these conditions do not work for you, stop playing and remove your local data.'],
+  ['Scope and eligibility',
+    'This optional Football Squares playtest is for adults aged 18 or older where participation is permitted. You decide whether you meet that requirement. The game does not verify age or ask for your date of birth or ID. You can stop playing and erase your local saves at any time.'],
   ['Free play', 'There are no wagers, entry payments, deposits, withdrawals, token sales or cash prizes. Practice credits, points, badges, passes, player ranks, host allocations and collectibles have no cash value. You cannot exchange them, transfer them to another player or redeem them for money or goods. Free practice refills are available.'],
-  ['Game rules', 'The game simulates scores. Scheduled matchups use published fixture information and may differ from later changes. Local draws can be replayed. The game is for friendly play. Each direct hit, additional scoring pattern, pass benefit and room bonus follows the rules shown in the game. Results are unsuitable for settling bets or determining an entitlement to money.'],
+  ['Game rules',
+    'Scores are simulated. Schedules may differ from later fixture changes. See the in-game rules for scoring patterns, pass benefits and room bonuses. In a room with quarter calls, every active player must predict or pass before the host can play. Choices are revealed when the quarter advances. Correct calls break ties on direct hits without changing practice credits.',
+    'Fresh solo games use separate randomness when picks lock and for each scoring period. New challenge links start an independent draw. Older links may replay a saved draw. Local saves can be edited. A replay check cannot certify a competition or an official result.'],
   ['Community conduct', 'Use a non-identifying nickname. Share a room link privately with people who want to join. Do not harass others, impersonate anyone, collect personal information, automate entries, interfere with a service or use the game for paid contests. Hosts may manage participation and close rooms. Leave any room you do not wish to participate in.'],
-  ['Creators and collectibles', 'Use only artwork you created or have permission to use. You keep your rights to your original contributions. The game processes them for local play. A marker, locker entry or downloadable design does not transfer copyright, create a blockchain asset, guarantee scarcity or establish ownership of another person’s work. Respect all third-party rights.'],
+  ['Creators and collectibles', 'Use only artwork you created or have permission to use. The game processes it for local play. It does not mint tokens or verify ownership or scarcity. A marker, locker entry or download is no proof of rights to another person’s work.'],
   ['Assistants and third parties', 'The character guides use scripted, context-aware responses. Double-check gameplay advice against the rules. Nothing here is investment, financial, tax or legal advice. External websites, browser extensions and providers are independent. No league, team, player or fantasy platform sponsors or endorses this game.'],
-  ['Disclaimers', 'This is a work in progress. Scores, fixtures, availability, storage and access can change or fail. A browser reset, server restart, new preview or expired invitation can cause data loss. Keep your own copy of artwork you want to retain. We make no promise of continued service, an accurate prediction or a reward outside the simulation. These rules do not limit rights that cannot lawfully be waived.'],
-  ['Changes and help', 'This preview may change during testing. Check the date and current in-game instructions before starting a new board. See the Privacy Notice for data controls and the help desk for a draft you can share with your organizer.'],
+  ['Disclaimers', 'This is a work in progress. Scores, fixtures, availability, storage and access can change or fail. A browser reset, server restart, new preview or expired invitation can cause data loss. Keep your own copy of artwork you want to retain. Results are for friendly practice only.'],
+  ['Changes and help',
+    pending,
+    'The production launch checklist still needs a confirmed operator, monitored support and privacy contacts, governing law and a dispute process. These playtest rules leave those questions open.',
+    'Check the date and in-game instructions before starting a new board. See Privacy notice for data controls. Support draft helps you prepare a note for your organizer. It does not submit a report.'],
 ];
 export function notice(view) {
   const p=view==='privacy';
@@ -28,9 +54,10 @@ export function notice(view) {
     <span class="eyebrow">Adult playtest · Updated December 14, 2026</span>
     <h1>${p?'Privacy notice':'Terms of play'}</h1>
     <p class="lede">${p?'Solo play works in your browser. Private rooms share limited game data with the people you invite.':'Play for free, keep the competition friendly and use credits only inside this simulation.'}</p>
-    <div class="note-body surface">${(p?privacy:terms).map(([h,t],i)=>`<section><h2>${i+1}. ${h}</h2><p>${t}</p></section>`).join('')}</div>
+    <div class="note-body surface">${(p?privacy:terms).map(([h,...paragraphs],i)=>`<section><h2>${i+1}. ${h}</h2>${paragraphs.map(text=>`<p>${text}</p>`).join('')}</section>`).join('')}</div>
     ${p?`<section class="surface panel"><h2>Data on this device</h2>
-      <p>A summary contains aggregate scores, points and the practice balance. It excludes artwork, nicknames, account information, links and room access.</p>
+      <p>Choose Save a summary to download aggregate scores, progress, points, VIP status and the practice balance. The summary excludes artwork, nicknames, account information, links and room access.</p>
+      <p><strong>Before erasing,</strong> use Close room for rooms you host or Leave room as a guest. Erasing removes your access keys. Save any artwork separately and close other game tabs first.</p>
       <div class="guide-actions"><button class="secondary" data-guide="export">Save a summary</button><button class="secondary erase" data-guide="erase">Erase game data</button></div>
       <p data-privacy-status role="status"></p></section>`:''}
     <div class="guide-actions"><button class="primary" data-go="board">Back to game</button>
