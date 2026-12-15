@@ -10,7 +10,7 @@ import { readSeason, temporarySeason } from './season-rewards.mjs';
 import { mountSupport } from './support.mjs';
 import { mountCoach } from './coach.mjs';
 import { boardHTML, grid, zoomBoard, teams, seatColors, label, matchupName, esc } from './board.mjs';
-import { isFriendly, recoverEntries, loadBoards, selectBoard, saveBoards, syncBoards, storageKey, createSession, switchTier, keyOf, scheduled, progress, randomSeed, boardKey } from './sessions.mjs';
+import { canChooseQuick, chooseQuick, isFriendly, recoverEntries, loadBoards, selectBoard, saveBoards, syncBoards, storageKey, createSession, switchTier, keyOf, scheduled, progress, randomSeed, boardKey } from './sessions.mjs';
 import { periodResults, patterns } from './scoring.mjs';
 import { terms, estimate, settle, fmt, tiers, groupBonus } from './pool.mjs';
 import { readBank, enter, pay, alreadyPlayed, awardBonus } from './bank.mjs';
@@ -157,7 +157,8 @@ function help(){
       s.duel?'Each of you gets three picks. Direct hits decide the game. Predict at least one quarter to let correct calls break a tie.':
         'Predict which team adds more points in the next quarter for 10 XP. A fresh board earns 25 XP. Each direct hit adds 40 XP.';
   show('How to play',`<ol class="guide">
-    <li><strong>Pick up to ${cap} ${cap===1?'square':'squares'}</strong>${pick}</li>
+    <li><strong>Pick up to ${cap} ${cap===1?'square':'squares'}</strong>${pick}
+    ${!r && (canChooseQuick(s) || s.game.quickFive)?'Quick Five allows up to five picks and gives both teams a stronger scoring chance late in Q2 and Q4. The digit shuffle stays the same.':''}</li>
     <li><strong>Lock in</strong>${lock} Home digits run across the top, away digits down the left.</li>
     <li><strong>Read the last digits</strong>At 17–13, find home 7 and away 3. Their intersection wins. A tie in Q4 gives regulation and overtime a winner each.</li>
     <li><strong>${r||s.party?'Play together':s.duel?'Face the crew':'Make a quarter call'}</strong>${extra}</li>
@@ -273,6 +274,16 @@ function onPlay(f){
 }
 function isReplay(s) {
   return !!s.config.replay || !!s.config.fixture && !isFriendly(s) && (alreadyPlayed(s.game) || readSeason().games.some(g=>g.id===s.config.fixture));
+}
+function setFormat(limit){
+  const s=book.current;
+  if(!canChooseQuick(s) || limit===pickLimit(s.game))return;
+  const next=chooseQuick(s,limit);
+  if(!next){toast('Keep up to three picks to switch back.');return;}
+  book.current=next;
+  persist();render();
+  main.querySelector('[data-action="format"][aria-pressed="true"]')?.focus({preventScroll:true});
+  toast(limit===5?'Quick Five · Up to 5 picks · Late push in Q2 and Q4':'Classic · Up to 3 picks');
 }
 function chooseTier(){
   const s=book.current;
@@ -497,7 +508,7 @@ function openChallenge(){
   history.replaceState(null,'',location.pathname+location.search);
   if(!r){toast('This challenge link is incomplete.');return;}
   const {home,away}=getFixture(r.fixture)||teams[r.match];
-  show('Friend challenge',`<p><strong>${esc(r.name)}</strong> invited you to play ${home.name} vs ${away.name}. ${r.version===3?'Choose your squares. Both sets play on a fresh draw here.':'Legacy draw · Your picks replay the original simulation.'}</p>
+  show('Friend challenge',`<p><strong>${esc(r.name)}</strong> invited you to play ${home.name} vs ${away.name}. ${r.quickFive?'Quick Five gives both players up to five picks and a late push in Q2 and Q4. Both sets play on a fresh draw here.':r.version===3?'Choose your squares. Both sets play on a fresh draw here.':'Legacy draw · Your picks replay the original simulation.'}</p>
     <button class="primary" data-action="accept">Accept challenge ${icon('next')}</button>`,
     ()=>newBoard(r.seed,r.match,r));
 }
@@ -637,7 +648,7 @@ const actions={
   friend:()=>roomsEnabled && go('host',{kind:'friend',match:book.current.game.match,fixture:book.current.config.fixture}),
   rooms:()=>go(roomSummary().length?'room':'host'),
   party:partyMenu,host:startParty,ready:()=>{modal.close();window.scrollTo(0,0);},
-  tiers:chooseTier,setTier,pick,lock:review,receipt:()=>show('Practice breakdown',receiptHTML(book.current,statement(book.current))),
+  format:setFormat,tiers:chooseTier,setTier,pick,lock:review,receipt:()=>show('Practice breakdown',receiptHTML(book.current,statement(book.current))),
   learn:()=>openLesson(show,modal),
   explain:()=>ask('coach101','17–13'),
   patterns:()=>ask('flags','How do Green points work?'),

@@ -399,3 +399,26 @@ dialog::backdrop{background:#15173193;backdrop-filter:blur(3px)}
 .entry-tiers button[aria-pressed=true]{color:white;background:var(--violet);border:1px solid var(--violet)}
 .entry-tiers button[aria-pressed=true] small{color:white}
 @media(max-width:360px){.ticket .tier-edit{font-size:13px}.entry-tiers{gap:5px}.entry-tiers b{font-size:15px}}
+
+/* The switch sits between the ticket heading and live pick count. */
+.quick-format {
+  display:inline-flex;align-items:stretch;gap:2px;border-radius:10px;
+  padding:3px;background:var(--cream);box-shadow:inset 0 0 0 1px var(--line);
+}
+.quick-format button {
+  min-width:58px;min-height:32px;padding:4px 8px;
+  border-radius:7px;color:var(--muted);font:700 14px/1.2 Barlow,sans-serif;
+  white-space:nowrap;
+}
+.quick-format button[aria-pressed=true] {background:var(--ink);color:var(--paper)}
+.quick-format button[aria-pressed=false]:hover {background:var(--gold);color:var(--ink)}
+.quick-format button[aria-disabled=true] {color:var(--muted);cursor:not-allowed}
+.quick-format button[aria-disabled=true]:hover {background:var(--cream)}
+@media(pointer:coarse){.quick-format button{min-height:38px}}
+.quick-format button:focus-visible {outline:3px solid var(--rust);outline-offset:2px;z-index:1}
+@media(max-width:365px),(min-width:761px) and (max-width:985px) {
+  .ticket .row:has(.quick-format){gap:5px}
+  .ticket .row:has(.quick-format) h2{font-size:22px}
+  .quick-format button{min-width:50px;padding-inline:5px;font-size:13px}
+  .ticket .quick-format + .count{padding-inline:6px;font-size:14px}
+}

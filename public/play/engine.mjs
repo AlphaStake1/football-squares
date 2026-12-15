@@ -1,8 +1,13 @@
 // Legacy simulations and challenge links replay from their seed and matchup.
 // In version 3, seed identifies the board. Only completed draws are recorded.
-// A quick challenge keeps its original three picks. Scheduled and hosted
-// five- or ten-square boards opt in at creation so old challenge links replay exactly.
+// Quick Three remains the default. The limit alone never selects Quick Five:
+// scheduled and hosted boards can also have a five-square cap.
 export function pickLimit(game) { return game?.limit === 10 ? 10 : game?.limit === 5 ? 5 : 3; }
+export function validQuickMode(game) {
+  return !('quickFive' in game) || (Object.hasOwn(game, 'quickFive') && game.quickFive === true &&
+    game.version === 3 && game.limit === 5 && !('turn' in game) && !('players' in game) &&
+    !game.fixture && !game.tier);
+}
 const MATCHUPS = [
   { touchdown: 0.20, fieldGoal: 0.15 },
   { touchdown: 0.24, fieldGoal: 0.12 },
@@ -87,14 +92,14 @@ export function toggle(game, index) {
 }
 
 export function quickPick(game) {
-  if (game.phase !== 'picking' || game.picks.length >= pickLimit(game)) return game;
+  if (game.phase !== 'picking' || game.picks.length >= pickLimit(game) || !validQuickMode(game)) return game;
   const random = game.version === 3 ? streamFor(entropy(), 1) : randomFor(game, 1);
   const pool = shuffle(100, random).filter(i => !game.picks.includes(i));
   return { ...game, picks: [...game.picks, ...pool.slice(0, pickLimit(game) - game.picks.length)] };
 }
 
 function canDraw(game) {
-  return game.version === 3 && game.phase === 'picking' && game.draw.length === 0 &&
+  return game.version === 3 && validQuickMode(game) && game.phase === 'picking' && game.draw.length === 0 &&
     game.picks.length > 0 && game.picks.length <= pickLimit(game) &&
     game.picks.every(isSquare) && new Set(game.picks).size === game.picks.length;
 }
@@ -113,7 +118,7 @@ export function lockWithDraw(game, value) {
 
 export function lock(game) {
   if (game.version === 3) return canDraw(game) ? lockWithDraw(game, entropy()) : game;
-  if (game.phase !== 'picking' || !game.picks.length || game.picks.length > pickLimit(game)) {
+  if (!validQuickMode(game) || game.phase !== 'picking' || !game.picks.length || game.picks.length > pickLimit(game)) {
     return game;
   }
   return {
@@ -136,7 +141,7 @@ function simulateQuarter(game, random) {
   const previous = game.quarters.at(-1);
   const scores = { home: previous?.home ?? 0, away: previous?.away ?? 0 };
   const period = game.quarters.length + 1;
-  const { touchdown, fieldGoal } = MATCHUPS[game.match];
+  const rates = MATCHUPS[game.match];
   const side = team => team === 'home' ? 'Home' : 'Away';
   const yards = () => 20 + Math.floor(random() * 38);
   let lastPlay;
@@ -146,6 +151,12 @@ function simulateQuarter(game, random) {
   // whether it tied the game or changed the lead at the end of the quarter.
   const homeFirst = random() < 0.5;
   for (let i = 0; i < 6; i++) {
+    // Quick Five shifts scoring chances to the final possession of each
+    // team before halftime and regulation end. Six drives at 0.90 plus
+    // four at 1 and two at 1.30 keep the same expected points per half.
+    // Safeties, conversion odds, overtime and the number draw stay fixed.
+    const pace = !game.quickFive ? 1 : period % 2 ? 0.90 : i >= 4 ? 1.30 : 1;
+    const touchdown = rates.touchdown * pace, fieldGoal = rates.fieldGoal * pace;
     const team = (i % 2 === 0) === homeFirst ? 'home' : 'away';
     const opponent = team === 'home' ? 'away' : 'home';
     const margin = scores[team] - scores[opponent];
@@ -207,7 +218,7 @@ function playQuarter(game, random) {
 }
 
 function canAdvance(game) {
-  return game.version === 3 && game.phase === 'playing' && game.quarters.length < 4 &&
+  return game.version === 3 && validQuickMode(game) && game.phase === 'playing' && game.quarters.length < 4 &&
     game.draw.length === game.quarters.length + 1;
 }
 export function advanceWithDraw(game, value) {
@@ -218,7 +229,7 @@ export function advanceWithDraw(game, value) {
 
 export function advance(game) {
   if (game.version === 3) return canAdvance(game) ? advanceWithDraw(game, entropy()) : game;
-  if (game.phase !== 'playing' || game.quarters.length >= 4) return game;
+  if (!validQuickMode(game) || game.phase !== 'playing' || game.quarters.length >= 4) return game;
   return playQuarter(game, randomFor(game, 11 + game.quarters.length));
 }
 
@@ -243,6 +254,7 @@ function restoreFresh(obj) {
       !obj.picks.every(isSquare) || new Set(obj.picks).size !== obj.picks.length) return null;
   let game = createFreshGame(obj.seed, obj.match, obj.limit);
   if (obj.limit === 3) game.limit = 3;
+  if (obj.quickFive) game.quickFive = true;
   for (const index of obj.picks) game = toggle(game, index);
   if (count) game = lockWithDraw(game, obj.draw[0]);
   for (let i = 1; i < count; i++) game = advanceWithDraw(game, obj.draw[i]);
@@ -252,7 +264,7 @@ function restoreFresh(obj) {
 // Treat storage as untrusted. Replay the game instead of accepting stored
 // outcomes, labels or grid axes, and discard any unrecognized properties.
 export function restoreGame(obj) {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj) ||
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !validQuickMode(obj) ||
       !Number.isInteger(obj.seed) || obj.seed < 0 || obj.seed > 0xffffffff ||
       !Number.isInteger(obj.match) || obj.match < 0 || obj.match >= MATCHUPS.length ||
       !Array.isArray(obj.picks) || obj.picks.length > pickLimit(obj) ||

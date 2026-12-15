@@ -236,8 +236,14 @@ const topics = {
     ['verify','rewards'],['Who won that quarter?','How do awards split?']),
   overtime:answer('flags',() => 'At a regulation tie we keep the Q4 reading. The 45% closing share splits evenly between the end of regulation and overtime. That’s 22.5% of the pool for each.',
     ['board','rules'],['How are awards split?','Who won that quarter?']),
+  quickFive:answer('monae',g => {
+    const how = 'Quick Five gives you up to five picks and a late push on the last drive for each team in Q2 and Q4. The digit shuffle stays the same.'
+    if (g.game.quickFive) return how + ' You’re already in Quick Five. ' + g.next
+    return how + ' Start a new Quick play board, then choose 5 picks before locking. Weekly boards have separate rules.'
+  },['board','rules'],['Which digits do I own?','How do quarter calls work?']),
   boardRules:answer('flags',g => {
     const community = g.state.rules === 'community', tier = count(g.state.tier)
+    if (!community && g.game.quickFive) return 'Quick Five is free. Pick up to five squares. Both teams have a stronger chance to score on their last drive of Q2 and Q4. The digit shuffle is unchanged. Read home across the top and away down the side.'
     if (!community && !tier) return `Free board. Choose up to ${g.pickLimit} squares. The columns use the home score and the rows use the away score. The last digits of both totals decide each quarter. No practice credits are at stake.`
     const floor = community || tier >= 100 ? 97 : 95
     const fill = fixed(g.state.fill) && g.state.fill<=100 ? ` Current fill is ${g.state.fill} of 100.` : ''
@@ -387,6 +393,7 @@ const patterns = [
   ['calls',/\b(calls?|predict\w*|forecast)\b/],
   ['overtime',/\b(overtime|ot|tie|drawn game)\b/],
   ['empty',/\b(empty|dead|vacant|unclaimed|unsold)\b/],
+  ['quickFive',/\bquick[ -]?(five|5)\b/],
   ['boardRules',/\b(board rules?|fill\w*|minimum|house)\b/],
   ['recap',/\b(recap|summary|final|won the game|winning team|who leads?|leader|winning the game)\b/],
   ['result',/\b(won|winner\w*|ruling|result\w*|win|los[et]|hit|missed|review|quarter [1-4]|q[1-4])\b/],

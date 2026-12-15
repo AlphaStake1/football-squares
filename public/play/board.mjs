@@ -3,6 +3,7 @@ import { markerHTML } from './studio-atoms.mjs';
 import { getEquipped, listMarkers } from './studio-store.mjs';
 import { scoringPeriods, periodResults, patterns } from './scoring.mjs';
 import { terms, estimate, seating, fmt } from './pool.mjs';
+import { canChooseQuick } from './sessions.mjs';
 import { pickLimit } from './engine.mjs';
 import { correctCalls } from './club.mjs';
 import { standings } from './party.mjs';
@@ -39,7 +40,7 @@ export function scoreboard({game, fixture, activeQuarter, config, regulation}) {
       <div class="board-center">
         <div class="status">${phase} <em>·</em> Sim</div>
         <div class="points" aria-live="polite"><span>${q?.home??0}</span><i>–</i><span>${q?.away??0}</span></div>
-        <button class="matchmenu" data-action="matches" title="Change matchup">${fixture?'Week '+fixture.week+(config.tier?'<span class="match-tier"> · '+config.tier+' cr</span>':''):'Quick play'} ${icon('down',14)}</button>
+        <button class="matchmenu" data-action="matches" title="Change matchup">${fixture?'Week '+fixture.week+(config.tier?'<span class="match-tier"> · '+config.tier+' cr</span>':''):game.quickFive?'Quick Five':'Quick play'} ${icon('down',14)}</button>
       </div>
       ${block(away,'away')}
     </section>`;
@@ -153,6 +154,18 @@ function scorecard(party,game) {
   ${standings(party,game.quarters).map(p=>`<div class="seat" style="--seat:${seatColors[p.seat]}"><b>${esc(p.name)}</b><span>${p.picks.map(label).join(' · ')||'—'}</span><strong>${game.phase==='picking'?p.seat===party.turn?'Picking':p.seat<party.turn?'Ready':'Next':p.hits+' hit'+(p.hits===1?'':'s')}</strong></div>`).join('')}</section>`;
 }
 
+function quickFormat(s) {
+  if (!canChooseQuick(s)) return '';
+  const count=s.game.picks.length;
+  const item=(limit,label,title)=>`<button type="button" data-action="format" data-id="${limit}"
+    aria-pressed="${pickLimit(s.game)===limit}" aria-label="${label} · up to ${limit} picks" title="${title}"
+    ${limit<count?'aria-disabled="true"':''}>${limit} picks</button>`;
+  return `<div class="quick-format" role="group" aria-label="Quick play format">
+    ${item(3,'Classic','Classic scoring. Choose one to three squares.')}
+    ${item(5,'Quick Five','Up to five squares. Stronger scoring chances late in Q2 and Q4.')}
+  </div>`;
+}
+
 function sidebar(state,picks) {
   const {game,party,fixture,config,award,rival,auto,statement,bonus,earned,duel}=state;
   const picking=game.phase==='picking', final=game.phase==='final', n=picks.length;
@@ -182,13 +195,15 @@ function sidebar(state,picks) {
     <section class="surface panel ticket">${summary}
       <div class="row"><h2>${party?esc(party.players[party.turn]?.name||party.players[0].name)+'’s picks':'Your picks'}</h2>
       ${picking && fixture && !rival && !state.replay?`<button class="textbutton tier-edit" data-action="tiers">Change tier ${icon('down',14)}</button>`:''}
-      <span class="count">${n} / ${limit}</span></div>
+      ${quickFormat(state)}<span class="count" aria-live="polite">${n} / ${limit}</span></div>
       ${game.version!==3?'<p><b>Legacy draw</b> · Replays the original simulation.</p>':''}
       ${state.replay?'<p><b>Free replay</b> · Your first result keeps its rewards.</p>':''}
       ${config.friendly&&!state.replay?'<p><b>Friendly challenge</b> · Compare picks separately from your weekly board.</p>':''}
       ${rival?`<p>Challenge from <strong>${esc(rival.name)}</strong></p>`:''}
       <div class="slots ${limit===10?'five ten':limit===5?'five':''}">${slots}</div>
-      <p>${picking?`Choose 1–${limit} squares. Lock in to reveal the digits.`:'Home digit first, then away.'}</p>
+      <p>${picking?game.quickFive?
+        (n>3?`Remove ${n-3} ${n===4?'pick':'picks'} to switch back to Classic.`:'Quick Five gives both teams a late push in Q2 and Q4.'):
+        `Choose 1–${limit} squares. Lock in to reveal the digits.`:'Home digit first, then away.'}</p>
       ${tier?`<button class="rate-row" data-action="receipt"><span>${tier} cr each · ${config.fill}/100 incl. crowd</span><b>${statement?fmt(statement.totals[0])+' cr won':fmt(plan.playerPool)+' cr pool'} ${icon('info',15)}</b></button>`:''}
       ${quarterCall(state,home,away)}
       <div class="ticket-actions">${controls}</div>
