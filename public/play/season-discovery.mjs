@@ -1,4 +1,4 @@
-import { hash } from './season-fixtures.mjs'
+import { hash, publicFill } from './season-fixtures.mjs'
 import { terms, estimate, portions } from './pool.mjs'
 
 // Keep overlapping bands at 20 and 100, as in the original Quick Pick flow.
@@ -18,7 +18,7 @@ export function tierPreview(fixture, tier, vip = false, style = 1) {
   const key = fixture.id + '/' + tier
   const interest = Math.min(95, 50 + (tier<=20 ? 30 : tier>=100 ? 20 : 0) + hash(key) % 25)
   const before = Math.floor(interest * .85) + hash('wait/' + key) % 10
-  const fill = rules.min + fixture.seed % (101-rules.min)
+  const fill = publicFill(fixture, rules.min)
   const forecast = estimate(rules,fill)
   const normal = portions(forecast.playerPool,[30,50,30,90])
   const overtime = portions(forecast.playerPool,[30,50,30,45,45])

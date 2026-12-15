@@ -4,6 +4,7 @@ import { label, matchupName, teams, esc } from './board.mjs';
 import { fmt, estimate, terms } from './pool.mjs';
 import { readBank, refill } from './bank.mjs';
 import { scheduled, keyOf, progress, storageKey } from './sessions.mjs';
+import { restoreGame } from './engine.mjs';
 import { verifyDraw } from './proof.mjs';
 import { markerHTML, getEquipped, hasSignature } from './studio.mjs';
 import { notice } from './notices.mjs';
@@ -37,7 +38,7 @@ export function extras({view,club,boards,rooms,roomsEnabled,rewards,team,balance
   const slots=rooms.map(r=>`<button class="gd-room" data-go="room" data-arg="${esc(r.id)}">${icon('lounge')} ${esc(r.title)} · ${r.isHost?'Hosting':'Guest'} ${icon('arrow')}</button>`).join('');
   if(view==='lounge')return `<div class="club-span gd-social">
     <section class="gd-social-invite">${roomsEnabled?`<span class="eyebrow">Invite only · Up to 20 players</span>
-      <h2>Bring the whole crew.</h2><p>Share one board, cheer each other on and earn up to 30 extra practice credits apiece. Invite links last 24 hours.</p>
+      <h2>Bring the whole crew.</h2><p>Share one board, cheer each other on and earn up to 30 extra practice credits apiece. Rooms last up to 24 hours. Join before kickoff.</p>
       ${actions(link('host','Host a board','primary'),link('room','Join a room'))}`:
       `<span class="eyebrow">Host practice</span><h2>Plan a game night.</h2><p>Try the board calculator or learn to host. Invite rooms require the Netlify game or the local server.</p>
       ${actions(link('host','Practice hosting','primary'))}`}
@@ -59,7 +60,7 @@ function activeList(boards,filter='all') {
     if(!match(s))return '';
     const f=scheduled(s), q=s.game.quarters.at(-1);
     const duel=s.duel?duelResult(s.duel,s.game,s.calls):null;
-    return `<div class="gd-game"><div><span class="eyebrow">${f?'Week '+f.week:s.party?'Game night':duel?'Solo vs '+esc(duel.name):'Quick play'} · ${s.config.tier?s.config.tier+' cr each':s.config.replay?'Free replay':'Free'}</span>
+    return `<div class="gd-game"><div><span class="eyebrow">${f?(s.config.friendly?'Friend · ':'')+'Week '+f.week:s.party?'Game night':duel?'Solo vs '+esc(duel.name):'Quick play'} · ${s.config.tier?s.config.tier+' cr each':s.config.replay?'Free replay':'Free'}</span>
       <h3>${title(s)}</h3><p>${s.game.phase==='final'?'Final':q?'Q'+s.game.quarters.length:s.game.phase==='playing'?'Kickoff':'Picking'}${q?' · '+q.home+'–'+q.away:''} · ${s.game.picks.length} picks${duel?.winner?' · '+({you:'You won',opponent:'Rival won',tie:'Tied'}[duel.winner]):''}</p></div>
       <button class="secondary" data-resume="${i}">${s.game.phase==='final'?'Review':'Resume'} ${icon('next')}</button></div>`;
   }).join('')||'<p>No boards in this view yet. Pick a matchup or head to the lounge.</p>';
@@ -71,19 +72,42 @@ function dashboard(boards,rooms){
       <div class="options">${[['all','All'],['playing','Active'],['free','Free'],['credit','Credit'],['done','Final']].map(([key,name])=>`<button data-list="${key}" aria-pressed="${key==='all'}">${name}</button>`).join('')}</div><div data-board-list>${activeList(boards)}</div>`)}
     ${rooms.length?box('My rooms',rooms.map(r=>`<button class="gd-room" data-go="room" data-arg="${esc(r.id)}">${esc(r.title)} · ${r.isHost?'Host':'Guest'} ${icon('arrow')}</button>`).join('')):''}`;
 }
+const hexValue=(value,size)=>typeof value==='string' && value.length===size && /^[a-f0-9]+$/.test(value);
 function proof(s){
-  const {game,config}=s, done=game.phase==='final';
-  return `<span class="eyebrow">Draw replay</span><h1>Verify a board</h1>
-    ${box(title(s),`<p>A SHA-256 fingerprint ties this board to a simulation seed, matchup and random salt. After the final you can replay every digit and score against the recorded fingerprint.</p>
-       <span class="eyebrow">Fingerprint</span><code data-digest>${config.digest||'Preparing fingerprint…'}</code>
-       ${done?`${facts([['Seed',game.seed],['Match index',game.match],['Home digits',game.homeDigits.join(' ')],['Away digits',game.awayDigits.join(' ')]])}
-        <span class="eyebrow">Salt</span><code>${config.salt}</code>
-        <div class="guide-actions"><button class="primary" data-guide="verify">Replay and check</button><button class="secondary" data-guide="proof">Save draw</button></div>
-        <p role="status" data-verification></p>`:`<p>Reveals after ${4-game.quarters.length} more quarter${game.quarters.length===3?'':'s'}. The draw is hidden during play.</p>`}
-       ${actions(link('board','View board'),link('active','Switch boards'))}`)}
-    ${box('What this proves',`<p>A match confirms the included seed gives the recorded simulation. Local storage is editable, and the seed is predictable for scheduled games. This check cannot prove ownership, prevent someone exploring a simulation beforehand, verify an official sports result or certify blockchain randomness.</p>
-    <p>For a private room, the service publishes its fingerprint before kickoff and releases the seed and salt at the final. Compare it against your original fingerprint.</p>
-    ${actions('<button class="secondary" data-ask="patch">Ask Doc Patch</button>')}`)}`;
+  const {game,config}=s, done=game.phase==='final', picking=game.phase==='picking';
+  const v3=game.version===3, replay=v3 && config.replay===true && Array.isArray(config.replayDraw);
+  const badge=!v3?'Legacy draw · V2':replay?'Saved draw rematch · V3':'Local practice draw · V3';
+  const how=!v3?
+    'This legacy board uses one seed and matchup to reproduce both the digits and the scores. Its results can be calculated in advance.':
+    replay?'This free rematch reuses the digits and scores of a completed board. You can try other picks against that saved draw.':
+    'Your public practice ID identifies this board. It does not determine the result. Locking your picks draws the digits for both edges. Each quarter uses a new independent draw after you make or skip your call.';
+  const summary=v3?[['Public practice ID',game.seed],['Pick limit',game.limit??3]]:[];
+  if(!picking){
+    if(!v3 && done)summary.push(['Legacy seed',game.seed]);
+    summary.push(['Match index',game.match],['Home digits',game.homeDigits.join(' ')],['Away digits',game.awayDigits.join(' ')]);
+  }
+  const fingerprint=v3 && picking?
+    `<p>${replay?'Lock your picks to replay the saved draw.':'No draw exists yet. Lock your picks to see the opening fingerprint.'}</p>`:
+    `<span class="eyebrow">${v3?'Opening fingerprint':'Legacy fingerprint'}</span><code data-digest>${hexValue(config.digest,64)?config.digest:done?'Unavailable':'Preparing fingerprint…'}</code>`;
+  const details=done?`
+    ${v3?`<span class="eyebrow">Final receipt</span><code data-receipt>${hexValue(config.receipt,64)?config.receipt:'Unavailable'}</code>`:''}
+    <details><summary>View replay values</summary>
+      <span class="eyebrow">Salt</span><code>${hexValue(config.salt,32)?config.salt:'Unavailable'}</code>
+      ${v3?game.draw.map((value,i)=>`<span class="eyebrow">${i?'Quarter '+i:'Opening draw'}</span><code>${hexValue(value,32)?value:'Unavailable'}</code>`).join(''):''}
+    </details>
+    <div class="guide-actions"><button class="primary" data-guide="verify">Replay and check</button><button class="secondary" data-guide="proof">Save draw</button></div>
+    <p role="status" data-verification></p>
+    <p>Save draw downloads the replay values, digits and scores. It leaves out nicknames, picks, calls and personal hits.</p>`:
+    `<p>Finish all four quarters to check and save the draw. ${game.quarters.length} of 4 complete.</p>`;
+  return `<span class="eyebrow">${badge}</span><h1>Verify a board</h1>
+    ${box(title(s),`<p>${how}</p>${summary.length?facts(summary):''}${fingerprint}${details}
+      ${actions(link('board','View board'),link('active','Switch boards'))}`)}
+    ${box('What this proves',`<p>${v3?
+      'The opening SHA-256 fingerprint covers the board ID, matchup, pick limit, salt and opening draw. The final receipt also covers all four quarter draws. Compare the opening fingerprint with a copy you kept at lock.':
+      'The legacy SHA-256 fingerprint covers the seed, matchup and salt. A matching replay shows that those values reproduce the saved result.'}</p>
+      <p>Anyone can edit browser saves or replace a receipt. A local check cannot certify fairness, ownership, a competition or an official sports result.</p>
+      <p>Hosted rooms run separately on the room service. Use the draw check inside your room to review a shared game.</p>
+      ${actions('<button class="secondary" data-ask="patch">Ask Doc Patch</button>')}`)}`;
 }
 
 function wallet(){
@@ -109,11 +133,12 @@ function rulebook(){
     <div class="gd-split">
     ${box('1 · Choose your game',`<p>Quick play and same-device Game night use up to three picks. Weekly free games allow five. Standard credit players can take five. VIP players can take ten on weekly credit boards. A room host may set a lower limit.</p><p>Pick an open number to add it. Tap your selection again to remove it. Quick pick fills the remaining spots. Choose Zoom for larger squares, then Fit to see all 100. Use a keyboard with the arrow keys, Home, End and Space.</p>${actions(link('board','Quick play'),link('schedule','Weekly games'))}`)}
     ${box('2 · Add your marker',`<p>Open the studio to use a signature, a color, a drawing, a built-in illustration, a design from a prompt or an animated edition. In the pick panel, choose a square and change just its marker.</p><p>Artwork never changes your chances. Use Change tier to adjust an unlocked weekly entry. Before locking, review the total and the simulated crowd.</p>${actions(link('studio','Open studio'),link('collectibles','NFT guide'))}`)}
-    ${box('3 · Follow the game',`<p>At lock, the top and left edges each get the digits 0–9 in a shuffled order. Read the last digit of the cumulative home score across the top and the away score down the left. Their intersection is the direct winner.</p><p>Each fresh board earns 25 XP, each direct hit 40 XP including regulation and overtime and each correct solo quarter call 10 XP. Calls compare points scored in that quarter, including any overtime in Q4. Replays do not earn board XP.</p>${actions(link('verify','Verify a draw'))}`)}
+    ${box('3 · Follow the game',`<p>Lock your picks to shuffle the digits 0–9 on both edges. On a fresh local board, each quarter gets an independent draw after your call or skip. Read the last digit of the cumulative home score across the top and the away score down the left. Their intersection is the direct winner.</p><p>Each fresh board earns 25 XP, each direct hit 40 XP including regulation and overtime and each correct solo quarter call 10 XP. Calls compare points scored in that quarter, including any overtime in Q4. Replays do not earn board XP.</p>${actions(link('verify','Verify a draw'))}`)}
     ${box('4 · Find all four patterns',`<p>Direct wins 45% of the Green points for a period. Reverse the digits for 30%. Add 5 to each digit and wrap from 9 to 0 for 15%. Reverse that pair for 10%. A single square can earn several patterns.</p><p>Q1–Q4 are worth 200, 250, 200 and 250 points. Overtime adds 200. Playoff multipliers are 1.5×, 2×, 3.5× and 5×. Tap a game log row to explore its patterns. Only direct wins earn practice prizes.</p>${actions(link('rewards','Rewards'),link('season','Standings'))}`)}
     ${box('House boards',`<p>The simulated crowd brings the board to at least 95 occupied squares, or 97 at the VIP tiers of 100 credits and up. The house tops up to a full 100-square pool. Its allocation is 5% below 100 and 8% at VIP tiers. A VIP pass adds 5% to your direct hits from that allocation.</p><p>Prizes split 15%, 25%, 15% and 45%. A tie after regulation splits the last 45% equally between Q4 and overtime. Unclaimed hits go to the house.</p>${actions(link('wallet','Practice wallet'))}`)}
     ${box('Community boards',`<p>Invite-only rooms require 97 squares. The host chooses a simulated crowd or real participants only. Below 50 credits the host gets 3% and house 2%. At 50 and above the host gets 5%. Mixed rooms reserve 3% for the house, which funds 3% extra on VIP hits. VIP-only rooms set aside 2% for the house and 3% for bonuses.</p><p>Unclaimed shares split 10% house, 5% host and 85% equally across occupied winning periods. If none qualify or shares are under one credit, that balance remains unawarded on this statement.</p>${actions(link('host','Host a board'))}`)}
     </div>
+    ${box('Friendly challenges',`<p>Share a challenge to compare picks on a friend’s device. Each new link gives the recipient a fresh local draw for both sets of picks. Your original scores stay on your device. Legacy links can replay an older result.</p><p>The daily matchup is the same for everyone. Each device draws its own game. To play one shared board together, join a hosted room.</p>${actions(link('lounge','Compare picks'),link('host','Host a board'))}`)}
     ${box('Beat the crew',`<p>Challenge one of the twelve guides in a free solo game. Each rival commits to three picks and four quarter calls before the draw. Both sides can hold the same square. Rust diamonds reveal rival picks after lock. Direct hits decide the game. If you make at least one call, correct calls break a tie. The result earns regular board XP with no entry or prize pool.</p><button class="secondary" data-action="duels">Pick an opponent</button>`)}
     ${box('Team bonuses',`<p>Finish a group game to earn 5 extra practice credits per teammate, up to 20. Private rooms add 10 more per player if everyone reacts before the final. Verified rooms also count once toward XP, prize picks and Starter points for the current round. Room draws use regular Green points. Simulated crowd seats never count. On a shared device, the first seat receives local progress.</p><p>All games are free simulations for adult playtesters. Credits have no monetary value. No league, team, player or fantasy platform endorses this game.</p>${actions(link('lounge','Go to lounge'),link('terms','Read terms'))}`)}`;
 }
@@ -138,10 +163,25 @@ function download(name,data){
   const a=document.createElement('a');
   a.href=href;a.download=name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(href),4000);
 }
-function exportDraw(s){
-  const {seed,match,homeDigits,awayDigits,quarters}=s.game;
-  return {seed,match,homeDigits,awayDigits,quarters:quarters.map(({home,away,index,regulation})=>({home,away,index,regulation})),
-    salt:s.config.salt,digest:s.config.digest};
+// Rebuild before projecting. Never copy stored captions, player state, future
+// rematch values or unrecognized fields into a public file.
+export function exportDraw(s){
+  if(s?.game?.phase!=='final')return null;
+  const game=restoreGame(s.game);
+  const {salt,digest,receipt}=s.config||{};
+  if(!game || !hexValue(salt,32) || !hexValue(digest,64))return null;
+  const {seed,match,homeDigits,awayDigits,quarters}=game;
+  const v3=game.version===3;
+  if(v3 && !hexValue(receipt,64))return null;
+  const result=({home,away,index})=>({home,away,index});
+  return {
+    seed,match,homeDigits,awayDigits,salt,digest,
+    ...(v3?{version:3,limit:game.limit??3,draw:game.draw,receipt}:{}),
+    quarters:quarters.map(q=>({
+      ...result(q),...(q.regulation?{regulation:result(q.regulation)}:{}),
+      ...(v3?{headline:q.headline,detail:q.detail}:{}),
+    })),
+  };
 }
 
 export function mountGuide(root,{view,book,boards,rooms,roomsEnabled,show,club,toast,resume,header,go,ask}){
@@ -171,14 +211,24 @@ export function mountGuide(root,{view,book,boards,rooms,roomsEnabled,show,club,t
       const result=await refill(getRewards().vip);
       if(!signal.aborted){header();draw();toast(result.repeated?'Wallet already full':'Added '+fmt(result.cents)+' practice credits');}
     }
-    if(guide==='verify'){
-      const note=root.querySelector('[data-verification]');
+    if(guide==='verify' || guide==='proof'){
+      const note=root.querySelector('[data-verification]'), session=book.current;
+      if(!note || session.game.phase!=='final')return;
+      note.textContent='Checking the saved draw…';
       try{
-        const match=await verifyDraw(exportDraw(book.current));
-        note.textContent=match?'Verified. The fingerprint, both axes and every scoring period match.':'Mismatch. Treat this replay as unverified.';
-      }catch{note.textContent='Verification unavailable. Use a secure page or localhost.';}
+        const record=exportDraw(session);
+        const match=record && await verifyDraw(record);
+        if(signal.aborted || session!==book.current)return;
+        if(!match){note.textContent='Mismatch or missing receipt. Treat this replay as unverified.';return;}
+        note.textContent=record.version===3?'Verified. Both fingerprints, both edges and every scoring period match.':
+          'Verified. The legacy fingerprint, both edges and every scoring period match.';
+        if(guide==='proof'){
+          try{download('football-squares-draw',record);}
+          catch{note.textContent='The draw matched, but the download could not start.';}
+        }
+      }catch{if(!signal.aborted)note.textContent='Verification unavailable. Use a secure page or localhost.';}
+      return;
     }
-    if(guide==='proof')download('football-squares-draw',exportDraw(book.current));
     if(guide==='export'){
       const {xp,level,boards,hits,periods,streak,best}=club;
       download('football-squares-progress',{xp,level,boards,hits,periods,streak,best,points:getRewards(),practiceCredits:readBank().cents/100});

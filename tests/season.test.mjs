@@ -5,6 +5,7 @@ import {
 } from '../public/play/season.mjs'
 import {
   closestTeams, currentWeek, fixturesForWeek, playoffs, simulate, suggestedEntry,
+  fixtureForBoard, hash, matchesFixture, practiceId, publicFill,
 } from '../public/play/season-fixtures.mjs'
 import {
   storageKey, readSeason, saveSeason, enroll, advancePass, progress,
@@ -13,11 +14,11 @@ import {
   standings, seatsFor, conferences, prizeTable, catchUp,
 } from '../public/play/season-standings.mjs'
 import { kickoffStatus, recommendedTiers, tierPreview } from '../public/play/season-discovery.mjs'
-import { createSession } from '../public/play/sessions.mjs'
+import { createSession, switchTier } from '../public/play/sessions.mjs'
 import { tiers } from '../public/play/pool.mjs'
 import { weeklyPicks } from '../public/play/season-views.mjs'
 import { periodResults } from '../public/play/scoring.mjs'
-import { advance, createGame, lock, toggle } from '../public/play/engine.mjs'
+import { advance, advanceWithDraw, createGame, lock, lockWithDraw, toggle } from '../public/play/engine.mjs'
 
 const regular = Array.from({length:18}, (_, i) => fixturesForWeek(i + 1))
 const zero = { blue: 0, orange: 0, green: 0 }
@@ -34,6 +35,51 @@ Object.defineProperty(globalThis, 'localStorage', {
   value: { getItem: key => db.get(key) || null, setItem: (key, value) => db.set(key, value) },
 })
 beforeEach(() => db.clear())
+
+test('public fixture IDs, crowd estimates and legacy draws are separate across the entire slate', () => {
+  const fixtures = [...regular, ...playoffs().games].flat()
+  const keys = new Set()
+  for (const f of fixtures) {
+    const modern = createSession(f.seed, f.match, f, 10)
+    const legacy = createSession(f.seed, f.match, f, 10, null, null, false, 1)
+    assert.equal(modern.game.seed, hash('practice-board/v3/'+f.id))
+    assert.equal(legacy.game.seed, f.seed)
+    assert.equal(legacy.config.fill, 95 + f.seed % 6)
+    assert.equal(modern.config.fill, 95 + hash('crowd/v3/'+f.id) % 6)
+    assert.equal(publicFill(f, 0), 0)
+    for (const s of [modern, legacy]) {
+      keys.add(s.game.seed + ':' + s.game.match)
+      assert.equal(fixtureForBoard(s.game), f)
+      assert.equal(matchesFixture(s.game, f), true)
+      assert.equal(matchesFixture({...s.game, match:(f.match+1)%4}, f), false)
+    }
+    assert.equal(matchesFixture({...legacy.game, version:3}, f), false)
+    assert.equal(matchesFixture({...modern.game, version:4}, f), false)
+    assert.equal(matchesFixture({...modern.game, version:undefined}, f), false)
+    const premium = switchTier(modern, 250, true)
+    assert.equal(premium.config.fill, publicFill(f,97))
+    assert.equal(premium.config.fill, tierPreview(f,250,true).fill)
+    assert.equal(switchTier(legacy,250,true).config.fill, 97 + f.seed % 4)
+  }
+  assert.equal(keys.size, 2 * fixtures.length)
+})
+
+test('manual rewards cannot be earned twice by changing board version or omitting the fixture', () => {
+  for (const [i,f] of regular[0].slice(0,4).entries()) {
+    const weekly = createSession(practiceId(f), f.match, f)
+    let fresh = lockWithDraw(toggle(weekly.game,3),'a'.repeat(32))
+    for (let n=1;n<=4;n++) fresh = advanceWithDraw(fresh, String(n).repeat(32))
+    const legacy = finish(f)
+    assert.deepEqual(recordSeason({...fresh,seed:f.seed},f),zero)
+    assert.deepEqual(recordSeason({...legacy,seed:practiceId(f)},f),zero)
+    const [first, other] = i%2 ? [legacy,fresh] : [fresh,legacy]
+    recordSeason(first, i<2 ? f : null)
+    assert.equal(readSeason().games.length, i+1)
+    for (const game of [first, other]) for (const fixture of [null,f])
+      assert.deepEqual(recordSeason(game,fixture),zero)
+    assert.equal(readSeason().games.length, i+1)
+  }
+})
 
 test('all 272 regular fixtures are unique, 17 games per city and one bye', () => {
   const all = regular.flat()

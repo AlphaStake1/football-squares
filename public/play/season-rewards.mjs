@@ -1,5 +1,6 @@
-import { currentWeek, getFixture, teamFor, hash } from './season-fixtures.mjs'
-import { conferences, formats } from './season-standings.mjs'
+import { currentWeek, getFixture, teamFor, hash, practiceId, matchesFixture, fixtureForBoard } from './season-fixtures.mjs'
+import { conferences, formats, resolvePass, restorePass } from './season-standings.mjs'
+import { profileStore } from './profile-store.mjs'
 import { periodResults } from './scoring.mjs'
 
 export const storageKey = 'football-squares.season.2026.v1'
@@ -31,7 +32,8 @@ function normalize(x) {
     if (int(p?.joined, last, first) && int(p.conference, conferences.length - 1) &&
         int(p.count, limit, 1) && int(p.through, 22, p.joined - 1)) {
       const { joined, count, conference, through } = p
-      state.passes[type] = { type, joined, count, conference, through }
+      const pass = restorePass({ type, joined, count, conference, through }, p)
+      if (pass) state.passes[type] = pass
     }
   }
   if (!member(state) && state.tier >= 100) state.tier = 0
@@ -66,26 +68,10 @@ function normalize(x) {
   return state
 }
 
-let memory
-let sessionOnly = false
-export function readSeason() {
-  if (!sessionOnly) {
-    try { memory = JSON.parse(localStorage.getItem(storageKey)) }
-    catch { /* Storage denied or corrupt. Recover from this tab's last valid state. */ }
-  }
-  return normalize(memory)
-}
-export function saveSeason(state) {
-  memory = normalize(state)
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(memory))
-    sessionOnly = false
-  } catch {
-    sessionOnly = true
-  }
-  return !sessionOnly
-}
-export const temporarySeason = () => sessionOnly
+const season = profileStore(storageKey,normalize)
+export const readSeason = season.read
+export const saveSeason = season.write
+export const temporarySeason = season.temporary
 export const getFavorite = () => teamFor(readSeason().favorite)
 
 export function enroll(type, joined, conference, count = 1) {
@@ -93,7 +79,7 @@ export function enroll(type, joined, conference, count = 1) {
   if (!has(formats, type) || s.passes[type]) return false
   const { first, last, limit } = formats[type]
   if (!int(joined, last, first) || !int(conference, conferences.length - 1) || !int(count, limit, 1)) return false
-  s.passes[type] = { type, joined, through: joined - 1, conference, count }
+  s.passes[type] = resolvePass({ type, joined, conference, count, version: 3 }, joined - 1)
   saveSeason(s)
   return true
 }
@@ -101,7 +87,7 @@ export function advancePass(type, through) {
   const s = readSeason()
   const pass = has(formats, type) && s.passes[type]
   if (!pass || !int(through, 22, pass.through + 1)) return false
-  pass.through = through
+  s.passes[type] = resolvePass(pass, through)
   saveSeason(s)
   return true
 }
@@ -158,15 +144,13 @@ export function recordSeason(game, fixture, { groupSize, tier = 0 } = {}) {
       !int(game.match, 3) || !Array.isArray(game.picks) || !int(game.picks.length, 10, 1) ||
       !game.picks.every(n => int(n, 99)) || new Set(game.picks).size !== game.picks.length) return delta()
   const f = getFixture(fixture?.id)
-  if (fixture && (!f || f.seed !== game.seed || f.match !== game.match)) return delta()
+  if (fixture && !matchesFixture(game, f)) return delta()
   const id = f?.id || 'p-' + game.seed + '-' + game.match
   const s = readSeason()
-  if (s.games.some(g => {
-    if (g.id === id) return true
-    if (f) return g.id === 'p-' + f.seed + '-' + f.match
-    const scheduled = getFixture(g.id)
-    return scheduled?.seed === game.seed && scheduled.match === game.match
-  })) return delta()
+  const known = f || fixtureForBoard(game)
+  const aliases = known ? [known.id, 'p-' + known.seed + '-' + known.match,
+    'p-' + practiceId(known) + '-' + known.match] : [id]
+  if (s.games.some(g => aliases.includes(g.id))) return delta()
   const vip = member(s)
   const week = f?.week || currentWeek()
   const weekly = s.games.filter(g => g.week === week)

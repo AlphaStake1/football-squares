@@ -52,9 +52,6 @@ function inspectJournal(bank, issues) {
     issues.push(['journal', 'Practice account fields are missing or out of range.'])
   if (raw.length > 120) issues.push(['journal', 'History exceeds the 120-entry limit. Showing the most recent 120.'])
   if (new Set(seen).size !== seen.length) issues.push(['journal', 'Duplicate practice event identifiers. Review repeat awards.'])
-  const known = new Set(seen)
-  const mismatch = tickets.some(k => !/^entry:\d{1,10}:[0-3]$/.test(k) || !known.has(k) || known.has('prize:' + k.slice(6)))
-  if (mismatch) issues.push(['journal', 'An open practice ticket has no matching entry or was already awarded.'])
   let malformed = 0, broken = 0
   for (const entry of raw.slice(0, 120)) {
     if (!eventTypes.includes(entry?.kind) || !amount(entry.cents) || unit(entry.balance) == null ||
@@ -78,7 +75,80 @@ function inspectJournal(bank, issues) {
   return { balance, tickets: tickets.length, entries, incoming, outgoing, totals, retained: raw.length, broken, malformed }
 }
 
-async function inspectBoards(book, api, issues) {
+// Keep ticket values private to this pass. A lost board can be recovered
+// from an open weekly ticket, so an absent board is not itself an error.
+async function inspectTickets(bank, api, issues) {
+  if (!bank) return null
+  const seen = new Set(array(bank.seen)), open = new Map()
+  const tickets = record(bank.tickets) ? bank.tickets : {}
+  let conflict = false, invalid = false
+  for (const key of seen) {
+    if (typeof key !== 'string') continue
+    const fields = /^(entry|prize):(\d{1,10}):([0-3])$/.exec(key)
+    if (!fields) continue
+    const [, kind, seed, match] = fields
+    const [id, other] = api.boardAliases({ seed:Number(seed), match:Number(match) })
+    if (!other) continue
+    if (seen.has('entry:' + other) || seen.has('prize:' + other)) conflict = true
+    if (kind === 'prize' && !seen.has('entry:' + id)) invalid = true
+    if (kind === 'entry' && !seen.has('prize:' + id) && !Object.hasOwn(tickets, key)) invalid = true
+  }
+  for (const [key, mark] of Object.entries(tickets)) {
+    const fields = /^entry:(\d{1,10}):([0-3])$/.exec(key)
+    if (!fields || !seen.has(key) || seen.has('prize:' + key.slice(6))) { invalid = true; continue }
+    const ticket = api.decodeTicket(key, mark)
+    if (!ticket) {
+      // Older non-scheduled practice entries have no fixture to compare.
+      const aliases = api.boardAliases({ seed:Number(fields[1]), match:Number(fields[2]) })
+      if (aliases.length > 1 || typeof mark !== 'string' || !/^\d+:\d+:[01]:\d{1,2}(,\d{1,2}){0,9}$/.test(mark)) invalid = true
+      continue
+    }
+    if (ticket.version === 3) {
+      const { version, seed, match, limit, opening, salt, digest } = ticket
+      try {
+        if (await api.drawCommitment({ version, seed, match, limit, draw:[opening] }, salt) !== digest) {
+          invalid = true
+          continue
+        }
+      } catch { invalid = true; continue }
+    }
+    open.set(key, ticket)
+  }
+  if (conflict) issues.push(['journal', 'A weekly matchup has entries under both the legacy and V3 identifiers.'])
+  if (invalid) issues.push(['journal', 'A practice ticket, opening fingerprint or award does not match its entry.'])
+  return { seen, open }
+}
+
+function matchesEntry(game, config, ledger) {
+  if (!ledger || !config.tier || game.phase === 'picking') return true
+  const id = game.seed + ':' + game.match
+  const key = 'entry:' + id
+  if (!ledger.seen.has(key)) return false
+  if (ledger.seen.has('prize:' + id)) return game.phase === 'final'
+  const entry = ledger.open.get(key)
+  return !!entry && entry.fixture === config.fixture && entry.tier === config.tier &&
+    entry.fill === config.fill && entry.vip === config.vip && String(entry.picks) === String(game.picks) &&
+    (game.version !== 3 || (entry.version === 3 && entry.limit === game.limit &&
+      entry.opening === game.draw[0] && entry.salt === config.salt && entry.digest === config.digest))
+}
+
+async function receiptState(game, config, api) {
+  const { salt, digest, receipt } = config
+  const fresh = game.version === 3
+  if (fresh && game.phase === 'picking') return 'Before lock'
+  if (!fresh && !digest) return 'No receipt'
+  try {
+    if (game.phase === 'final') {
+      const proof = { ...game, salt, digest, ...(fresh ? { receipt } : {}) }
+      return await api.verifyDraw(proof) ? 'Verified' : 'Check'
+    }
+    if (!fresh) return 'In progress'
+    if (!digest) return 'Pending opening'
+    return await api.drawCommitment(game, salt) === digest ? 'Opening matched' : 'Check'
+  } catch { return 'Check' }
+}
+
+async function inspectBoards(book, api, issues, ledger) {
   if (!book) return null
   const list = [book, ...array(book.other).slice(0, 350)]
   if (array(book.other).length > 350) issues.push(['boards', 'Only the first 350 additional board slots were checked.'])
@@ -93,32 +163,40 @@ async function inspectBoards(book, api, issues) {
     const replay = config.replay === true && !tier && !session.party
     const state = game.phase === 'final' ? 'Final' : game.phase === 'playing' ? 'Playing' : 'Picking'
     const row = {
-      index, phase: state, picks: game.picks.length, tier: [0, ...api.tiers].includes(tier) ? tier : null,
+      index, phase: state, engine: game.version === 3 ? 'V3' : 'Legacy',
+      picks: game.picks.length, tier: [0, ...api.tiers].includes(tier) ? tier : null,
       mode: replay ? 'Replay' : session.party ? 'Pass & play' : session.rival ? 'Challenge' : session.duel ? 'Crew duel' : fixture ? 'Scheduled' : 'Quick',
       periods: game.quarters.length, sealed: 'No receipt', issue: ''
     }
-    const unique = (replay ? 'replay:' : '') + game.seed + ':' + game.match
-    if (seen.has(unique)) row.issue = 'Repeated board'
-    seen.add(unique)
     if (row.tier == null || (tier && (!fixture || session.party || session.rival))) row.issue = 'Tier mismatch'
     else if (tier && game.phase !== 'picking' && api.terms(tier).vipOnly && config.vip !== true) row.issue = 'VIP tier mismatch'
     const scheduled = game.limit === 5 || game.limit === 10
     if (!!fixture !== scheduled || (config.fixture && !fixture) ||
-        (fixture && (fixture.seed !== game.seed || fixture.match !== game.match))) row.issue = 'Fixture mismatch'
+        (fixture && !api.matchesFixture(game, fixture))) row.issue = 'Fixture mismatch'
+    if (!row.issue && game.version === 3) {
+      // The same recovery code as the game checks draw lengths, receipt
+      // timing, canonical weekly fill, free rematches and friendly slots.
+      try {
+        if (!api.recover(session)) row.issue = 'Invalid V3 save'
+      } catch { row.issue = 'Invalid V3 save' }
+    } else if (!row.issue && (config.receipt || config.replayDraw)) row.issue = 'Mixed draw versions'
+    if (!row.issue) {
+      // Never coerce a damaged fixture field into a key or let its slot
+      // shadow another valid save.
+      const unique = api.keyOf({
+        game, rival:!!session.rival, config:{ fixture:fixture?.id || '', replay, friendly:config.friendly === true },
+      })
+      if (seen.has(unique)) row.issue = 'Repeated board'
+      seen.add(unique)
+    }
+    if (!row.issue && !matchesEntry(game, config, ledger)) row.issue = 'Practice entry mismatch'
     if (game.phase === 'final') {
       const periods = api.periodResults(game)
       row.periods = periods.length
       row.direct = periods.filter(q => game.picks.includes(q.hits[0].index)).length
-      if (config.digest) {
-        let ok = false
-        try {
-          ok = typeof config.digest === 'string' && /^[a-f0-9]{64}$/.test(config.digest) &&
-            typeof config.salt === 'string' && await api.verifyDraw({ ...game, salt: config.salt, digest: config.digest })
-        } catch { /* The platform may not provide the digest primitive. */ }
-        row.sealed = ok ? 'Verified' : 'Check'
-        if (!ok) row.issue = 'Receipt not verified'
-      }
-    } else if (config.digest) row.sealed = 'In progress'
+    }
+    row.sealed = row.issue ? 'Check' : await receiptState(game, config, api)
+    if (row.sealed === 'Check' && !row.issue) row.issue = 'Receipt not verified'
     return row
   }))
   const broken = rows.filter(r => r.issue).length
@@ -143,7 +221,8 @@ export async function snapshot({ read, health, api, now = Date.now() }) {
   }
   const server = counters(health, now)
   const journal = inspectJournal(input.journal, issues)
-  const boards = await inspectBoards(input.boards, api, issues)
+  const ledger = await inspectTickets(input.journal, api, issues)
+  const boards = await inspectBoards(input.boards, api, issues, ledger)
   const club = pickCounts(input.club, ['boards', 'hits', 'xp', 'kick', 'rush', 'longest', 'level'])
   const host = pickCounts(input.host, ['finished', 'players', 'squares', 'crowd', 'host', 'group'])
   if (input.club && [club.boards, club.hits, club.xp].includes(null)) issues.push(['club', 'A profile counter is missing or outside its expected range.'])

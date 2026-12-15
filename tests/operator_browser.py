@@ -61,16 +61,30 @@ def populate(page):
     page.evaluate("""async () => {
         const engine = await import('/play/engine.mjs')
         const proof = await import('/play/proof.mjs')
+        const { createSession } = await import('/play/sessions.mjs')
+        const { fixturesForWeek } = await import('/play/season-fixtures.mjs')
         let game = engine.lock(engine.toggle(engine.createGame(789,1), 17))
         for (let i = 0; i < 4; i++) game = engine.advance(game)
         const salt = '0123456789abcdef'.repeat(2)
         const digest = await proof.commitment(game.seed, game.match, salt)
+        const weekly = createSession(0, 0, fixturesForWeek(1)[0], 10)
+        const fresh = createSession(420, 1)
+        for (const session of [weekly, fresh]) {
+            session.game = engine.lock(engine.toggle(session.game, 17))
+            session.config.salt = salt
+            session.config.digest = await proof.drawCommitment(session.game, salt)
+        }
+        for (let i = 0; i < 4; i++) fresh.game = engine.advance(fresh.game)
+        fresh.config.receipt = await proof.drawReceipt(fresh.game, salt)
+        const {game:w,config:c} = weekly
+        const key = 'entry:' + w.seed + ':' + w.match
+        const ticket = ['v3', c.tier, c.fill, 0, 17, w.limit, w.draw[0], salt, c.digest].join(':')
         const text = 'do-not-display-fixture'
         const set = (key, data) => localStorage.setItem('football-squares.'+key, JSON.stringify(data))
-        set('board.v1', {game, config:{tier:0, salt, digest}})
+        set('board.v1', {...fresh, other:[{game, config:{tier:0, salt, digest}},weekly]})
         set('club.v1', {name:text, hits:3, boards:4, xp:300, level:4})
         set('studio.v1', {custom:[{src:text, name:text}], featured:[text], collected:[text]})
-        set('bank.v2', {cents:499000, seen:['entry:789:1'], tickets:{'entry:789:1':'10:100:0:17'},
+        set('bank.v2', {cents:499000, seen:[key], tickets:{[key]:ticket},
             entries:[{kind:'Entry', cents:-1000, balance:499000,info:text},
                      {kind:'Starter pack', cents:500000,balance:500000, info:text}]})
         set('season.2026.v1',{favorite:text, games:[{id:text,group:true}]})
@@ -121,7 +135,11 @@ def workflow(page):
     page.locator("[data-key=community]").uncheck()
     expect(page.locator("#group")).not_to_be_visible()
     nav(page, "security")
-    expect(page.locator("main")).to_contain_text("1 verified receipts")
+    expect(page.locator("main")).to_contain_text("2 verified receipts")
+    expect(page.locator("main")).to_contain_text("Quick · Legacy")
+    expect(page.locator("main")).to_contain_text("Scheduled · V3")
+    expect(page.locator("main")).to_contain_text("Opening matched")
+    expect(page.locator("main")).not_to_contain_text("0123456789abcdef")
     page.locator("[data-field=auditFilter]").select_option("flags")
     expect(page.locator("main")).to_contain_text("No matching slots")
     nav(page, "users")
@@ -140,8 +158,9 @@ def workflow(page):
         do(page, "export")
     summary = json.loads(download.value.path().read_text(encoding="utf-8"))
     assert summary["practice"]["balance"] == 499000
-    assert summary["boards"]["verified"] == 1
+    assert summary["boards"]["verified"] == 2
     assert "entries" not in summary["practice"]
+    assert "0123456789abcdef" not in str(summary)
     assert "do-not-display-fixture" not in str(summary)
     do(page, "reset")
     do(page, "erase")

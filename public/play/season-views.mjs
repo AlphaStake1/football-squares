@@ -1,6 +1,6 @@
 import {
   currentWeek, fixturesForWeek, getFixture, hash, includesTeam, nflTeams, playoffs,
-  rounds, simulate, suggestedEntry, teamFor,
+  rounds, suggestedEntry, teamFor,
 } from './season-fixtures.mjs'
 import { conferences, formats, prizeTable, standings } from './season-standings.mjs'
 import { fmt } from './pool.mjs'
@@ -247,7 +247,7 @@ function enrollment(ui) {
         ${suggested ? 'Use the suggested week or pick another for practice.' : 'Replay an entry window at any time.'}</p>
       <div class="sn-tools">${selectWeek}${selectCount}</div>
       <p class="sn-note">${played ? `Catch-up applies to ${played} missed games.` : 'No catch-up needed.'}
-        You can simulate through the final at your own pace.</p>
+        You can simulate through the final at your own pace. This private season draws its own results as you advance. Weekly boards use separate draws.</p>
       ${button('review-pass', 'Review free pass →', 'sn-fill sn-wide')}
       <p class="sn-note">Includes VIP boards and 1.5× on all Blue awards. Saved only on this device.</p>
     </section>
@@ -260,7 +260,7 @@ function boardTable(pass, standingsData, ui) {
   const page = ui.page, offset = page * 10
   return `<section class="sn-panel" data-sn-area="table" tabindex="-1">
     <div class="sn-line"><h2>Conference standings</h2>${button('my-rank', 'Find my best seat', 'sn-link')}</div>
-    <p>${100 - pass.count} simulated opponents · ${pass.through >= pass.joined ? 'Through ' + weekly(pass.through) :
+    <p>${pass.version === 3 ? 'Local season' : 'Legacy season'} · ${100 - pass.count} simulated opponents · ${pass.through >= pass.joined ? 'Through ' + weekly(pass.through) :
       'Before ' + weekly(pass.joined)} · ${settled ? 'Final trophy points' : 'Projected trophy points'}</p>
     <p class="sn-note">${standingsData.games || standingsData.missed ? 'Select a seat for its ranking history.' : 'Simulate a week to reveal rankings and projections.'}</p>
     <table class="sn-table"><thead><tr><th scope="col">Rank</th><th scope="col">Seat</th>
@@ -440,9 +440,8 @@ export function receiptDialog(pass, ui, id) {
   const data = standings(pass, ui.receipt)
   const receipt = data.receipts.find(r => r.fixture.id === id)
   if (!receipt) return null
-  const { fixture, entries } = receipt
+  const { fixture, entries, game } = receipt
   const { square, green } = entries[ui.seat]
-  const game = simulate(fixture)
   const col = game.homeDigits[square % 10], row = game.awayDigits[Math.floor(square / 10)]
   const rows = periodResults(game, fixture.round).map(p => {
     const matched = p.hits.filter(h => h.index === square)
@@ -454,7 +453,7 @@ export function receiptDialog(pass, ui, id) {
     <p>Away row ${row} · Home column ${col}</p>
     <table class="sn-table"><thead><tr><th>End</th><th>Score</th><th>Hit</th><th>Green</th></tr></thead>
     <tbody>${join(rows)}</tbody></table>
-    <p class="sn-note">Simulated scores, away first. Each pattern can score on the same square.</p>
+    <p class="sn-note">Simulated scores, away first. Each pattern can score on the same square. ${pass.version === 3 ? 'This result belongs to your pass only.' : 'Legacy pass · Original season simulation.'}</p>
     ${button('close','Done','sn-fill')}`]
 }
 

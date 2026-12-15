@@ -65,7 +65,8 @@ def check(browser, url, width):
     page.locator(f'[data-club="share-{key}"]').click()
     link = page.get_by_label("Challenge link", exact=True)
     data = json.loads(unquote(urlsplit(link.input_value()).fragment.split("=", 1)[1]))
-    assert data == [original["seed"], original["match"], "New name", original["picks"]]
+    assert data == {"version": 3, "match": original["match"], "name": "New name", "picks": original["picks"]}
+    assert "seed" not in data and "draw" not in data
     name.press("Enter")
     expect(other.locator("#player")).to_have_accessible_name("Player profile, My draft, level " +
         str(saved(page, fixture["CLUB"])["level"]) + ", " + str(saved(page, fixture["CLUB"])["xp"]) + " XP")
@@ -74,6 +75,7 @@ def check(browser, url, width):
     expect(page.locator(".tile")).to_have_count(100)
     assert saved(page)["game"]["seed"] == original["seed"]
     assert saved(page)["rival"]["picks"] == original["picks"]
+    assert saved(page)["config"]["replayDraw"] == original["draw"]
 
     page.locator('nav [data-action="lounge"]').click()
     other.bring_to_front()

@@ -1,13 +1,18 @@
 import { operatorRoster, operatorBrief } from '/tools/coach-operator.mjs'
 import { coachRoster, coachReply } from '/play/coach-playbook.mjs'
 import { restoreGame } from '/play/engine.mjs'
-import { getFixture } from '/play/season-fixtures.mjs'
+import { getFixture, matchesFixture } from '/play/season-fixtures.mjs'
+import { recover, keyOf } from '/play/sessions.mjs'
+import { boardAliases, decodeTicket } from '/play/bank.mjs'
 import { periodResults } from '/play/scoring.mjs'
-import { verifyDraw } from '/play/proof.mjs'
+import { drawCommitment, verifyDraw } from '/play/proof.mjs'
 import { estimate, groupBonus, terms, tiers } from '/play/pool.mjs'
 import { snapshot, aggregate, keys, moveCase } from './model.mjs'
 
-const api = { restoreGame, getFixture, periodResults, verifyDraw, tiers, terms }
+const api = {
+  restoreGame, getFixture, matchesFixture, recover, keyOf, boardAliases, decodeTicket,
+  periodResults, verifyDraw, drawCommitment, tiers, terms
+}
 const sections = {
   overview: 'Overview', wallets: 'Wallets', transfers: 'Transfers', pages: 'Pages',
   finances: 'Finances', security: 'Security', users: 'Users', health: 'System', management: 'Management'
@@ -245,10 +250,10 @@ function security() {
       <div class="row"><label>Show<select data-field="auditFilter">${options([['', 'All slots'], ['finals', 'Finals'], ['flags', 'Flagged only']], run.auditFilter)}</select></label>
         ${flag(n(b.verified) + ' verified receipts')}</div>
       ${filtered.length ? table(['Slot', 'Mode', 'Phase', 'Picks', 'Periods', 'Direct hits', 'Receipt', 'Review'], filtered.map(r => [
-        n(r.index + 1), h(r.mode || '—'), h(r.phase), n(r.picks), n(r.periods), n(r.direct), h(r.sealed || '—'),
+        n(r.index + 1), h(r.mode ? r.mode + ' · ' + r.engine : '—'), h(r.phase), n(r.picks), n(r.periods), n(r.direct), h(r.sealed || '—'),
         r.issue ? flag(r.issue, 'review') : '—'
       ])) : '<p>No matching slots.</p>'}
-      ${pop('Each saved board is rebuilt from its simulation. Final scores with a stored commitment are checked separately. No receipt means there was no saved commitment. A successful replay cannot establish external ownership.')}` : '<p>Play a game in this browser, then refresh this page.</p>')}
+      ${pop('V3 checks the opening fingerprint after lock and the full receipt at the final. Legacy boards replay from their seed and may lack a saved fingerprint. Weekly checks compare open tickets and look for the same entry under both versions. Local checks cannot certify fairness or ownership.')}` : '<p>Play a game in this browser, then refresh this page.</p>')}
     ${panel('Follow up', `<div class="actions">${btn('staff', 'Brief Dean', 'dean')}${btn('staff', 'Ask Oracles', 'oracle')}${section('transfers', 'Review staff controls')}${route('verify')}</div>`)}
     ${logbook()}`
 }
