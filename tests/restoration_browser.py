@@ -595,6 +595,82 @@ def lounge_presets(page, base):
     fit(page)
 
 
+def quick_five(page, base):
+    page.goto(base + "#board")
+    classic = page.locator('[data-action="format"][data-id="3"]')
+    five = page.locator('[data-action="format"][data-id="5"]')
+    expect(classic).to_have_attribute("aria-pressed", "true")
+    page.locator('.tile').first.click()
+    marker = saved(page)["config"]["markers"]
+    five.press("Enter")
+    expect(five).to_be_focused()
+    expect(five).to_have_attribute("aria-pressed", "true")
+    assert saved(page)["config"]["markers"] == marker
+    action(page, "quick")
+    expect(classic).to_have_attribute("aria-disabled", "true")
+    expect(page.locator(".ticket")).to_contain_text("Remove 2 picks")
+    page.reload()
+    expect(page.locator('.slot')).to_have_count(5)
+    fit(page)
+    page.locator("button.slot").last.click()
+    expect(page.locator(".ticket")).to_contain_text("Remove 1 pick")
+    page.locator("button.slot").last.click()
+    three = saved(page)["game"]["picks"]
+    classic.click()
+    assert saved(page)["game"]["picks"] == three
+    assert not saved(page)["game"].get("quickFive")
+    five.click()
+    action(page,"quick")
+    assert not saved(page)["game"]["draw"]
+    action(page,"lock")
+    expect(page.locator('[data-action="advance"]')).to_be_visible()
+    expect(five).to_have_count(0)
+    for turn in range(1,5):
+        action(page,"advance")
+        page.wait_for_function("([key,n])=>JSON.parse(localStorage.getItem(key)).game.quarters.length===n",
+                               arg=[GAME,turn])
+        if turn == 2:
+            page.reload()
+            expect(page.locator(".matchmenu")).to_contain_text("Quick Five")
+    expect(page.locator(".summary")).to_be_visible()
+    fit(page)
+    original = saved(page)
+    total = saved(page,CLUB)["xp"]
+    assert len(original["game"]["picks"]) == 5 and original["award"] > 0
+    action(page,"share")
+    link = page.locator("#link").input_value()
+    slip = json.loads(unquote(urlsplit(link).fragment.split("=",1)[1]))
+    assert set(slip) == {"version","limit","name","match","picks"} and slip["limit"] == 5
+    page.keyboard.press("Escape")
+    route(page,"verify")
+    expect(page.locator("main")).to_contain_text("Quick Five")
+    page.locator("[data-guide=verify]").click()
+    expect(page.locator("[data-verification]")).to_contain_text("Verified")
+    route(page,"profile")
+    page.locator('[data-club^="replay-"]').first.click()
+    expect(page.locator('.slot')).to_have_count(5)
+    action(page,"quick")
+    action(page,"lock")
+    for turn in range(1,5):
+        action(page,"advance")
+        page.wait_for_function("([key,n])=>JSON.parse(localStorage.getItem(key)).game.quarters.length===n",
+                               arg=[GAME,turn])
+    expect(page.locator(".summary")).to_be_visible()
+    assert saved(page)["game"]["draw"] == original["game"]["draw"]
+    assert saved(page,CLUB)["xp"] == total
+    page.goto(link)
+    expect(page.locator("#modal")).to_contain_text("Quick Five")
+    action(page,"accept")
+    expect(page.locator(".ticket")).to_contain_text("Challenge from")
+    expect(five).to_have_count(0)
+    assert not saved(page)["game"]["draw"] and saved(page)["game"]["limit"] == 5
+    action(page,"quick")
+    action(page,"lock")
+    expect(page.locator('[data-action="advance"]')).to_be_visible()
+    assert saved(page)["game"]["draw"][0] != original["game"]["draw"][0]
+    fit(page)
+
+
 def main():
     override = os.environ.get("GAME_BASE")
     def timeouts(page, limit):
@@ -629,6 +705,14 @@ def main():
         assert not errors, errors
         print("PASS friend and daily room setup is private until the host submits")
         page.close()
+        for width in (320, 1280):
+            page = browser.new_page(viewport={"width":width,"height":800}, reduced_motion="reduce")
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            timeouts(page, 8000)
+            quick_five(page, base)
+            assert not errors, errors
+            print(f"PASS {width} Quick Five format, saved draw, friend link and free rematch")
+            page.close()
         for width in (1366, 320, 390):
             errors = []
             context = browser.new_context(viewport={"width":width, "height":850}, reduced_motion="reduce")

@@ -263,6 +263,21 @@ test('open weekly tickets match their local board and remain recoverable without
   }
 })
 
+test('Quick Five stays distinct from a weekly receipt with the same number of picks',async()=>{
+  const {chooseQuick}=await import('../public/play/sessions.mjs')
+  const {prepareOpening,prepareQuarter}=await import('../public/play/practice.mjs')
+  const s=chooseQuick(createSession(22),5)
+  s.game=[9,12,80,81,88].reduce(toggle,s.game)
+  Object.assign(s,await prepareOpening(s,false))
+  for(let turn=0;turn<4;turn++)Object.assign(s,await prepareQuarter(s))
+  const report=await check({[keys.boards]:s})
+  assert.equal(report.boards.rows[0].mode,'Quick Five')
+  assert.equal(report.boards.rows[0].issue,'')
+  assert.equal(report.boards.verified,1)
+  s.config.fixture=fixturesForWeek(1)[0].id
+  assert.equal((await check({[keys.boards]:s})).boards.rows[0].issue,'Fixture mismatch')
+})
+
 test('a well-formed wrong opening checksum and cross-version charges are visible even without board storage', async () => {
   const s = await weekly()
   const bank = openJournal(s)

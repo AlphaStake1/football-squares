@@ -69,6 +69,6 @@ Legal review is required before any wider release. See the [open playtest decisi
 ## Release boundaries
 
 - The previous transaction, wallet, minting and support paths included simulations or lacked a verified end-to-end service. The preview keeps the corresponding game decisions playable without moving money, sending messages, processing identity documents or representing a collectible as a token.
-- The legacy free-board page disagreed with its grid on pick limits. Quick games allow three, free weekly boards five and VIP weekly credit boards ten. A host can lower the cap. Replaying a finished matchup cannot award duplicate entry or result credits.
+- The legacy free-board page disagreed with its grid on pick limits. Quick games start at three. The optional Quick Five has a five-pick cap and a late scoring push before halftime and the final whistle. Free weekly boards allow five and VIP weekly credit boards ten. The new format preserves the original digit shuffle. A host can lower the cap. Replaying a finished matchup cannot award duplicate entry or result credits.
 - The old FAQ and policies disagreed about the intended age. The current notices describe an 18+ playtest and do not implement identity verification. Confirm the operator, a monitored contact, intended audience, retention and applicable terms before any broader release.
 - Local collection ownership, practice balances and replay hashes are convenience features. No result is suitable for financial settlement. The in-game notices describe what each link shares and how to clear this device.

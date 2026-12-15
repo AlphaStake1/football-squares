@@ -10,7 +10,7 @@ export function challengeSession(rival, original) {
   const fresh = rival.version === 3;
   // Use only a public identifier to resume the same link on this device.
   const seed = fresh && !original
-    ? (f ? practiceId(f) : hash('pick-slip/v3/'+JSON.stringify([rival.match,rival.name,rival.picks])))
+    ? (f ? practiceId(f) : hash((rival.quickFive?'quick-five/v3/':'pick-slip/v3/')+JSON.stringify([rival.match,rival.name,rival.picks])))
     : rival.seed;
   const session = createSession(seed, rival.match, f, 0, {...rival,seed}, null, false, fresh ? 3 : 1);
   if (fresh && f && (!original || original.friendly)) session.config.friendly = true;

@@ -1,4 +1,5 @@
 // All scores and invitations are local, friendly challenges. They convey no authority.
+import { validQuickMode } from './engine.mjs'
 import { profileStore } from './profile-store.mjs'
 import { getFixture, matchesFixture, practiceId } from './season-fixtures.mjs'
 import { coachRoster } from './coach-playbook.mjs'
@@ -17,13 +18,15 @@ const number = (n, max) => valid(n, max) ? n : 0
 const seedOK = s => valid(s, 0xffffffff)
 const nameOK = s => typeof s === 'string' && s.length <= 18 && /^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]*$/u.test(s) && s.trim() === s
 const picksOK = (p,limit) => Array.isArray(p) && p.length <= limit && new Set(p).size === p.length && p.every(i => valid(i, 99))
-const boardOK = g => g && (g.version === undefined || g.version === 3) && seedOK(g.seed) && valid(g.match, 3) && picksOK(g.picks, [5,10].includes(g.limit) && validFixture(g) ? g.limit : 3)
+const boardOK = g => g && typeof g === 'object' && validQuickMode(g) &&
+  (g.version === undefined || g.version === 3) && seedOK(g.seed) && valid(g.match, 3) &&
+  picksOK(g.picks, g.quickFive ? 5 : [5,10].includes(g.limit) && validFixture(g) ? g.limit : 3)
 // An invite has its own board and can never spend the weekly XP slot.
 const boardKey = g => (g.friendly === true && g.version === 3 && validFixture(g) ? 'friend:' : '') + g.seed + ':' + g.match
 const missions = [
   ['boards', 'Finish a board', 1],
   ['runs', 'Play two arcade rounds', 2],
-  ['full', 'Finish with three picks', 1]
+  ['full', 'Finish with at least three picks', 1]
 ]
 const badges = [
   ['flag','Kickoff','Complete your first board', c => c.boards],
@@ -44,7 +47,7 @@ function replayDetails(g) {
   if (g.version !== 3) return {}
   if (!Array.isArray(g.draw) || g.draw.length !== 5 ||
       !Array.from(g.draw).every(v => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v))) return null
-  return { version:3, draw:[...g.draw], ...(g.friendly === true && validFixture(g) ? {friendly:true} : {}) }
+  return { version:3, draw:[...g.draw], ...(g.quickFive ? {limit:5,quickFive:true} : {}), ...(g.friendly === true && validFixture(g) ? {friendly:true} : {}) }
 }
 function cleanEntry(g) {
   const periods = periodCount(g)
@@ -211,7 +214,7 @@ function invitation(g, name) {
   const payload = g.version === undefined && finalGame(g)
     ? [g.seed,g.match,name,g.picks,...(validFixture(g)?[g.fixture,g.limit||5]:[])]
     : {version:3, match:g.match, name, picks:g.picks,
-        ...(validFixture(g) ? {fixture:g.fixture,limit:g.limit===10?10:5} : {})}
+        ...(validFixture(g) ? {fixture:g.fixture,limit:g.limit===10?10:5} : g.quickFive ? {limit:5} : {})}
   u.hash = 'challenge=' + encodeURIComponent(JSON.stringify(payload))
   return u.href
 }
@@ -222,12 +225,13 @@ function readPickSlip(data) {
   if (data?.version !== 3 || !valid(data.match, 3) || !nameOK(data.name)) return null
   const weekly = Object.hasOwn(data, 'fixture')
   const f = weekly && getFixture(data.fixture)
-  const fields = ['version','match','name','picks',...(weekly ? ['fixture','limit'] : [])]
+  const five = !weekly && data.limit === 5
+  const fields = ['version','match','name','picks',...(weekly ? ['fixture','limit'] : five ? ['limit'] : [])]
   if (Object.keys(data).some(k => !fields.includes(k)) ||
       (weekly && (!f || f.match !== data.match || ![5,10].includes(data.limit))) ||
-      !picksOK(data.picks,weekly ? data.limit : 3) || !data.picks.length) return null
+      !picksOK(data.picks,weekly || five ? data.limit : 3) || !data.picks.length) return null
   return {version:3, match:data.match, name:data.name, picks:data.picks,
-    ...(weekly ? {fixture:f.id,limit:data.limit} : {})}
+    ...(weekly ? {fixture:f.id,limit:data.limit} : five ? {quickFive:true,limit:5} : {})}
 }
 export function readChallenge() {
   try {
@@ -287,7 +291,7 @@ function historyCard(c,teams) {
       const {away,home} = matchup(entry,teams)
       const day = new Date(entry.day*DAY).toLocaleDateString('en-US',{month:'short',day:'numeric', timeZone:'UTC'})
       return `<div class="club-match"><div><strong>${esc(home.abbr)} ${entry.home} &nbsp;–&nbsp; ${entry.away} ${esc(away.abbr)}</strong>
-        <p>${day} · ${entry.hits} of ${entry.periods} ${entry.periods===5 ? 'periods won · OT' : 'quarters won'}</p>
+        <p>${day} · ${entry.quickFive?'Quick Five · ':''}${entry.hits} of ${entry.periods} ${entry.periods===5 ? 'periods won · OT' : 'quarters won'}</p>
           ${entry.crew?`<p>vs ${esc(entry.crew.name)} · ${{you:'You won',tie:'Tied',opponent:'Rival won'}[entry.crew.winner]}${entry.crew.decidedBy==='calls'?' on calls':''}</p>`:''}</div>
         <div class="club-picks">${entry.picks.map(i=>`<b>${String(i+1).padStart(2,'0')}</b>`).join('')}</div>
         <div class="club-actions">${action('share-'+boardKey(entry),'Share','share')}${action('replay-'+boardKey(entry),'Rematch','go')}</div></div>`
@@ -459,7 +463,7 @@ export function mountClub(root,{club:c,game,teams,onPlay,onChange,view,extras,on
     if (task === 'daily') { const daily = dailyMatch(); return onPlay(daily.seed,daily.match,null,daily) }
     if (task === 'pass' || task === 'replay') {
       return onPlay(g.seed,g.match,{seed:g.seed,match:g.match,name:c.name,picks:[...g.picks],
-        ...(g.version === 3 ? {version:3} : {}),
+        ...(g.version === 3 ? {version:3} : {}), ...(g.quickFive ? {limit:5,quickFive:true} : {}),
         ...(validFixture(g)?{fixture:g.fixture,limit:g.limit===10?10:5}:{})},g)
     }
     if (task !== 'share') return

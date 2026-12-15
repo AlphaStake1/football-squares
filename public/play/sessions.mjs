@@ -27,6 +27,8 @@ export function createSession(seed=randomSeed(),match=0,f=null,tier=0,rival=null
   const create = version===3 ? createFreshGame : createGame;
   const id = fixture ? (version===3 ? practiceId(fixture) : fixture.seed) : seed;
   const game = create(id,fixture?.match??match,fixture?(vip || rival?.limit===10 ? 10 : 5):3);
+  if (!fixture && version===3 && !party && rival?.quickFive===true)
+    Object.assign(game,{limit:5,quickFive:true});
   const amount = fixture && !rival && !party && tiers.includes(tier) ? tier : 0;
   const min = amount ? terms(amount).min : 0;
   return { game, party, rival, award:0, calls:[], bonus:0, earned:null, config:{
@@ -35,6 +37,20 @@ export function createSession(seed=randomSeed(),match=0,f=null,tier=0,rival=null
     ...(version===3 ? {receipt:''} : {}),
   } };
 }
+// Quick Five is a separate game format. Weekly and hosted boards can also
+// have five picks and keep their own rules.
+export function canChooseQuick(s) {
+  return s.game.version===3 && s.game.phase==='picking' && !s.config.fixture &&
+    !s.config.replay && !s.config.tier && !s.party && !s.rival && !s.duel;
+}
+export function chooseQuick(s,limit) {
+  if(!canChooseQuick(s) || ![3,5].includes(limit) || s.game.picks.length>limit)return null;
+  const game={...s.game};
+  if(limit===5)Object.assign(game,{limit:5,quickFive:true});
+  else { delete game.limit; delete game.quickFive; }
+  return {...s,game};
+}
+
 // Switch an unlocked weekly ticket without changing its draw, calls, or artwork.
 // Returning null leaves the original ticket intact, even if a new cap is lower.
 export function switchTier(s,tier,vip=false) {
@@ -69,7 +85,8 @@ export function recover(obj) {
   if(!game)return null;
   const cfg=obj.config;
   const f=getFixture(cfg?.fixture);
-  if ((f && !matchesFixture(game,f)) || (!!f !== ([5,10].includes(game.limit)))) return null;
+  if ((f && !matchesFixture(game,f)) || (!!f !== (!game.quickFive && [5,10].includes(game.limit)))) return null;
+  if(game.quickFive && (obj.party || obj.duel || cfg?.fixture || cfg?.tier))return null;
   let party=restoreParty(obj.party);
   if(party && (game.phase==='picking' ? party.turn>=party.players.length || game.picks.length :
     party.turn!==party.players.length || String(party.players[0].picks)!==String(game.picks))) party=null;
@@ -77,6 +94,7 @@ export function recover(obj) {
   // Use only the validated weekly draw. Without its limit a restored four-
   // to ten-square challenger is mistaken for an invalid Quick play result.
   if(rival && f)Object.assign(rival,{fixture:f.id,limit:game.limit});
+  if(rival && game.quickFive)Object.assign(rival,{limit:5,quickFive:true});
   const s=createSession(game.seed,game.match,f,cfg?.tier,rival,party,false,game.version??1);
   s.game=game;
   if(cfg?.replay===true && !s.config.tier && !party)s.config.replay=true;
@@ -161,6 +179,7 @@ export function selectBoard(book,session,{fresh=false}={}) {
       slot(s)===slot(session) && s.game.version===session.game.version);
     if(original){
       session.config.replay=true;
+      if(!fresh && original.game.quickFive)Object.assign(session.game,{limit:5,quickFive:true});
       if(!fresh && session.game.version===3 && !session.config.replayDraw && completeDraw(original.game.draw))
         session.config.replayDraw=[...original.game.draw];
     }

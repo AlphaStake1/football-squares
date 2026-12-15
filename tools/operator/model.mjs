@@ -165,12 +165,12 @@ async function inspectBoards(book, api, issues, ledger) {
     const row = {
       index, phase: state, engine: game.version === 3 ? 'V3' : 'Legacy',
       picks: game.picks.length, tier: [0, ...api.tiers].includes(tier) ? tier : null,
-      mode: replay ? 'Replay' : session.party ? 'Pass & play' : session.rival ? 'Challenge' : session.duel ? 'Crew duel' : fixture ? 'Scheduled' : 'Quick',
+      mode: replay ? 'Replay' : session.party ? 'Pass & play' : session.rival ? 'Challenge' : session.duel ? 'Crew duel' : fixture ? 'Scheduled' : game.quickFive ? 'Quick Five' : 'Quick',
       periods: game.quarters.length, sealed: 'No receipt', issue: ''
     }
     if (row.tier == null || (tier && (!fixture || session.party || session.rival))) row.issue = 'Tier mismatch'
     else if (tier && game.phase !== 'picking' && api.terms(tier).vipOnly && config.vip !== true) row.issue = 'VIP tier mismatch'
-    const scheduled = game.limit === 5 || game.limit === 10
+    const scheduled = !game.quickFive && (game.limit === 5 || game.limit === 10)
     if (!!fixture !== scheduled || (config.fixture && !fixture) ||
         (fixture && !api.matchesFixture(game, fixture))) row.issue = 'Fixture mismatch'
     if (!row.issue && game.version === 3) {
