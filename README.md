@@ -48,3 +48,9 @@ The static Next.js export preserves older navigation links. The release check va
 Barlow and Barlow Condensed are provided under the [SIL Open Font License](public/play/OFL.txt). Signature typefaces have [individual license files](public/play/fonts). The [2026 schedule source notes](public/play/season-slate.mjs) document the public fixture data. Team names are represented by cities. No league, team, athlete or fantasy platform endorses this game.
 
 Copyright 2025 Alpha Stake LLC. The project is licensed under Apache-2.0. Third-party fonts retain their own licenses.
+
+## Release controls
+
+The game workflow tests every pull request, including reviews based on a feature branch, and pushes to main. Neither event uploads a Pages artifact or publishes one. After this workflow is on the default branch, a maintainer can explicitly choose main and the **Publish the tested main commit to GitHub Pages** option in a manual run. The default is checks only. A successful test job is required.
+
+This change cannot pause production publishing in the hosting provider’s dashboard. Confirm the production branch and stop automatic production publishing there before merging a preview-only release. Leave builds enabled so deploy previews can still run. The existing default branch keeps its previous behavior until the workflow change reaches it.
