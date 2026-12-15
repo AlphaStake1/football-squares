@@ -401,6 +401,215 @@ def reserved_seats(host, guest, late, url):
     act(host, "confirm")
 
 
+def lineup_review(host, guest, url):
+    pick_revisions, locks = [], []
+
+    def observe(request):
+        if request.method == "POST" and request.url.endswith("/.netlify/functions/rooms"):
+            payload = request.post_data_json
+            if payload["action"] == "pick":
+                pick_revisions.append(payload.get("expectedPickRevision"))
+            if payload["action"] == "lock":
+                locks.append(payload.get("expectedLineupRevision"))
+
+    host.on("request", observe)
+    host.goto(url + "#host")
+    act(host, "mode-friend")
+    nickname(host, "Trail")
+    act(host, "create")
+    link = copy_link(host)
+    host.locator('[data-room-square="8"]').click()
+    expect(host.locator(".cm-controls h2")).to_contain_text("1/5")
+    # Keep the first tab at its original revision while the other tab
+    # changes Ready twice, returning to the same square and editing state.
+    act(host, "info-host")
+    other = host.context.new_page()
+    try:
+        other.goto(url + "#room")
+        other.locator('[data-cm^="open-"]').first.click()
+        act(other, "ready")
+        act(other, "unready")
+    finally:
+        other.close()
+    host.keyboard.press("Escape")
+    act(host, "quick")
+    expect(host.locator(".cm-controls h2")).to_contain_text("1/5")
+    assert pick_revisions == [0, 1], "Stale Quick pick must not automatically post new squares"
+    act(host, "ready")
+    assert pick_revisions[-1] == 3
+
+    def join_as(name):
+        guest.goto(link)
+        # The host desk shown after leaving also has a nickname field. Wait
+        # for the fresh invitation before editing the replacement guest.
+        expect(guest.locator('[data-cm="join"]')).to_be_visible()
+        nickname(guest, name)
+        expect(guest.locator('[data-cm-field="name"]')).to_have_value(name)
+        act(guest, "join")
+        guest.locator('[data-room-square="2"]').click()
+        expect(guest.locator(".cm-controls h2")).to_contain_text("1/5")
+        act(guest, "ready")
+
+    join_as("Scout")
+    act(host, "refresh")
+    expect(host.locator('[data-cm="lock"]')).to_be_enabled()
+    act(host, "lock")
+    expect(host.locator(".cm-lock-list")).to_contain_text("Scout")
+    act(guest, "leave")
+    act(guest, "confirm")
+    join_as("Ridge")
+    act(host, "confirm")
+    expect(host.locator(".cm-review")).to_contain_text("Review the players")
+    expect(host.locator(".cm-roster")).to_contain_text("Ridge")
+    expect(host.locator('[data-cm="advance"]')).to_have_count(0)
+    host.locator('.cm-review [data-cm="jump-standings"]').click()
+    expect(host.locator('[data-cm-heading="standings"]')).to_be_focused()
+    act(host, "lock")
+    expect(host.locator(".cm-lock-list")).to_contain_text("Ridge")
+    expect(host.locator(".cm-lock-list")).not_to_contain_text("Scout")
+    # Cheering changes room activity without changing the lineup.
+    act(guest, "cheer-1")
+    act(host, "confirm")
+    expect(host.locator('[data-cm="advance"]')).to_be_enabled()
+    assert len(locks) == 2 and 0 < locks[0] < locks[1]
+    layout(host)
+    host.remove_listener("request", observe)
+    act(host, "close")
+    act(host, "confirm")
+
+
+def sealed_calls(host, guest, url):
+    requests = []
+
+    def observe(request):
+        if request.method == "POST" and request.url.endswith("/.netlify/functions/rooms"):
+            payload = request.post_data_json
+            requests.append((payload["action"], payload.get("turn"), payload.get("value")))
+
+    host.on("request", observe)
+    host.goto(url + "#host")
+    expect(host.locator('[data-cm-field="calls"]')).not_to_be_checked()
+    # Exercise direct entry from the game shell without requiring a specific
+    # navigation label. A preset is only a draft and must not send a request.
+    fields = host.evaluate("""async () => {
+      const {mountCommunity} = await import('./community.mjs')
+      const {teams} = await import('./board.mjs')
+      const fixture = (await import('./season-fixtures.mjs')).fixturesForWeek(4)[0]
+      return [{kind:'daily',match:0,fixture:''},{kind:'friend',match:1,fixture:fixture.id}].map(preset=>{
+        const root = document.createElement('div')
+        const cleanup = mountCommunity(root,{view:'host',teams,enabled:true,preset})
+        const field = name => root.querySelector('[data-cm-field="'+name+'"]')
+        const values = [field('title').value,field('week').value,
+          field('fixture')?.value===fixture.id ? 'fixture' : field('match').value,
+          field('calls').checked,field('count').value]
+        cleanup()
+        return values
+      })
+    }""")
+    assert fields == [["Private Daily", "0", "0", False, "4"],
+                      ["Friend Challenge", "4", "fixture", False, "2"]]
+    assert not requests
+    key_act(host, "mode-friend")
+    expect(host.locator('[data-cm-field="title"]')).to_have_value("Friend Challenge")
+    expect(host.locator('[data-cm-field="count"]')).to_be_disabled()
+    expect(host.locator('[data-cm-field="boost"] option')).to_have_count(2)
+    host.locator('[data-cm-field="calls"]').press("Space")
+    expect(host.locator('[data-cm-field="calls"]')).to_be_checked()
+    expect(host.locator('[data-cm-field="calls"]')).to_be_focused()
+    expect(host.locator(".cm-agreement")).to_contain_text("Q4 includes overtime")
+    nickname(host, "Trail")
+    act(host, "create")
+    link = copy_link(host)
+    guest.goto(link)
+    expect(guest.locator(".cm-body")).to_contain_text("1 seat open")
+    expect(guest.locator('[data-cm="join"]')).to_be_disabled()
+    act(guest, "info-calls")
+    expect(guest.locator(".cm-modal")).to_contain_text("A scoreless quarter counts as a tie")
+    guest.keyboard.press("Escape")
+    nickname(guest, "Scout")
+    guest.locator('[data-cm-field="acceptCalls"]').press("Space")
+    expect(guest.locator('[data-cm="join"]')).to_be_enabled()
+    act(guest, "join")
+    for page in (host, guest):
+        act(page, "refresh")
+        expect(page.locator('[data-cm="invite"]')).to_have_count(0)
+        expect(page.locator('[data-cm="call-home"]')).to_have_count(0)
+        act(page, "quick")
+        act(page, "cheer-0")
+        act(page, "ready")
+        layout(page)
+    act(host, "refresh")
+    expect(host.locator('[data-cm="lock"]')).to_be_enabled()
+    key_act(host, "lock")
+    key_act(host, "confirm")
+    expect(host.locator('[data-cm="call-home"]')).to_be_focused()
+    for turn, choice in enumerate(["home", "tie", "away", "pass"]):
+        act(guest, "refresh")
+        for page in (host, guest):
+            expect(page.locator("#cm-call-title")).to_contain_text(f"Q{turn + 1}")
+            expect(page.locator('[data-cm="seal"]')).to_be_disabled()
+            expect(page.locator(".cm-history thead th")).to_have_count(turn + 1 if turn else 0)
+            if turn == 3:
+                expect(page.locator(".cm-decide")).to_contain_text("overtime")
+            layout(page)
+        # A host may seal first or last. An unsubmitted choice must survive
+        # other players' updates without becoming an automatic response.
+        key_act(guest, "call-pass")
+        if turn == 2:
+            key_act(guest, "seal")
+            act(host, "refresh")
+            expect(host.locator(".cm-decide")).to_contain_text("1 of 2 sealed")
+        key_act(host, "call-" + choice)
+        expect(host.locator(f'[data-cm="call-{choice}"]')).to_have_attribute("aria-pressed", "true")
+        key_act(host, "seal")
+        expect(host.locator(".cm-options")).to_have_count(0)
+        if turn == 2:
+            expect(host.locator('[data-cm="advance"]')).to_be_focused()
+        else:
+            expect(host.locator('[data-cm-heading="calls"]')).to_be_focused()
+            expect(host.locator('[data-cm="advance"]')).to_be_disabled()
+            act(guest, "refresh")
+            expect(guest.locator(".cm-decide")).to_contain_text("1 of 2 sealed")
+            expect(guest.locator(".cm-ranks")).to_contain_text(f"Q{turn + 1} sealed")
+            expect(guest.locator('[data-cm="call-pass"]')).to_have_attribute("aria-pressed", "true")
+            key_act(guest, "seal")
+        expect(guest.locator("#cm-call-title")).to_contain_text("Pass")
+        if turn == 0:
+            guest.reload()
+            guest.locator('[data-cm^="open-"]').first.click()
+            expect(guest.locator("#cm-call-title")).to_contain_text("Pass")
+            expect(guest.locator('[data-cm="seal"]')).to_have_count(0)
+            expect(guest.locator(".cm-history")).to_have_count(0)
+        act(host, "refresh")
+        expect(host.locator(".cm-decide")).to_contain_text("2 of 2 sealed")
+        expect(host.locator('[data-cm="advance"]')).to_be_enabled()
+        key_act(host, "advance")
+        if turn < 3:
+            expect(host.locator('[data-cm="call-home"]')).to_be_focused()
+            expect(host.locator(".cm-last-call")).to_contain_text(f"Q{turn + 1}")
+        else:
+            expect(host.locator(".cm-recap h2")).to_be_focused()
+    act(guest, "refresh")
+    assert [req for req in requests if req[0] == "call"] == [
+        ("call", i, value) for i, value in enumerate(["home", "tie", "away", "pass"])
+    ]
+    for page, width in ((host, 1250), (guest, 320)):
+        expect(page.locator(".cm-ranks")).to_contain_text("Correct calls break ties")
+        expect(page.locator(".cm-recap")).to_contain_text("The draw verified")
+        page.locator(".cm-history summary").click()
+        expect(page.locator(".cm-history thead th")).to_have_count(5)
+        expect(page.locator(".cm-history tbody tr").nth(1)).to_contain_text("Home")
+        expect(page.locator(".cm-history tbody tr").nth(2)).to_contain_text("Pass")
+        final_layout(page, width)
+        assert page.locator(".cm-history table").evaluate("t => t.scrollWidth <= t.parentElement.clientWidth + 1")
+        assert not page.evaluate("""() => Object.values(localStorage).some(s =>
+          s.includes('callState') || s.includes('ballots') || s.includes('acceptCalls'))""")
+        check_bonus(page)
+    host.remove_listener("request", observe)
+    act(host, "close")
+    act(host, "confirm")
+
+
 if __name__ == "__main__":
     with game_server() as address, sync_playwright() as pw:
         host_engine, guest_engine = os.environ.get("ROOM_ENGINES", "chromium,chromium").split(",")
@@ -419,5 +628,7 @@ if __name__ == "__main__":
             play(host, guest, address)
             switch_after_final(host, guest)
             reserved_seats(host, guest, player(browser, 390, errors), address)
+            lineup_review(player(browser, 1250, errors), player(browsers[guest_engine], 360, errors), address)
+            sealed_calls(player(browser, 1250, errors), player(browsers[guest_engine], 320, errors), address)
             assert not errors, errors
-            print(f"PASS {host_engine}/{guest_engine} season, room jumps and standings at seven widths, keyboard focus, verified draws, bonuses and reserved seats")
+            print(f"PASS {host_engine}/{guest_engine} season, room jumps and standings at seven widths, keyboard focus, verified draws, bonuses, reserved seats, stale edits, lock review, presets and sealed calls")

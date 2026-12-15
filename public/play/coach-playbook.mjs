@@ -87,6 +87,7 @@ function readGame(state) {
   const targets = picks.slice(0,4).map(i => drawn ? `${label(i)} (${digits(i)})` : label(i)).join(', ') +
     (picks.length > 4 ? ` + ${picks.length-4} more` : '')
   const next = final ? 'Choose a fresh board when you’re ready to play again.'
+    : drawn && room && state.roomCalls ? `Seal a call or pass for ${quarterName(total+1)}. The host can play when everyone has answered.`
     : drawn ? room ? `The host starts ${quarterName(total+1)}. Keep your room open for the result.` : `Play ${quarterName(total+1)} to see the next result.`
     : room ? picks.length ? 'When you’re happy with your picks, mark yourself Ready. The host starts the game.' : 'Choose an open square in your room, then mark yourself Ready.'
     : picks.length ? group ? 'Pass the board when your picks are ready. The last player locks in.'
@@ -207,7 +208,10 @@ const topics = {
     const week = count(g.state.week) ? `Week ${g.state.week} • ` : ''
     return g.last ? recap(g) : `${week}${g.away} at ${g.home}. It’s a simulation. Keep an eye on the last digits. One field goal moves a team’s digit forward three places. ${g.next}`
   },['board','schedule'],['How do quarter calls work?','Which digits do I own?']),
-  calls:answer('monae',g => g.group ? 'Quarter calls are a solo drill. On this board, follow the seats and cheer on each quarter winner.' :
+  calls:answer('monae',g => g.room && g.state.roomCalls ?
+    'Who will add more points this quarter? Choose home, away, tie or pass. Seal it once. Your choice stays hidden from the other players until the host plays the quarter. Q4 includes overtime. Correct calls break ties on direct hits without changing credits.' :
+    g.room ? 'This room uses direct hits. For predictions, your host can turn on quarter calls when creating the next room. Each guest decides whether to join.' :
+    g.group ? 'Call the score out loud in Game night. For sealed predictions, start a private room with quarter calls on.' :
     'Guess who scores more in the next quarter alone. Pick home, away or tie. If Home trails 0–14, then scores 7 while Away scores 3, the Home call wins even though Away leads 17–7. Q4 includes overtime. Each correct call on a fresh board earns 10 XP.',
     ['board'],['Scout the matchup','How do I level up?']),
   kickoff:answer('monae',g => g.drawn && g.picks.length

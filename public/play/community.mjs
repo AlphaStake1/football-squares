@@ -1,12 +1,12 @@
 import {
   access, countFinish, forget, fromLink, guestLink, parseInvite, preferences, remember,
-  requestRoom, savePreferences, maxFill, seatCap, openSeats,
+  requestRoom, savePreferences, maxFill, seatCap, openSeats, roomPreset,
 } from './community-data.mjs'
 import {
   confirmDialog, content, countdown, drawDialog, infoDialog, invitationDialog,
   inviteBlurb, pasteDialog, questions, showDialog, coachRoom,
 } from './community-views.mjs'
-import { announcements, reactions, validLabel, isRoomId } from './room-options.mjs'
+import { announcements, reactions, validLabel, isRoomId, roomCalls, boosts } from './room-options.mjs'
 import { fixturesForWeek } from './season-fixtures.mjs'
 import { getRewards } from './season-rewards.mjs'
 import { getEquipped, publicMarker } from './studio-store.mjs'
@@ -25,24 +25,45 @@ export const pollDelay = room => room.turn===4 ? 30000 : Math.max(4500,Math.min(
 
 export function mountCommunity(root, {
   view = 'host', club, game, teams, go = none, ask = none, toast = none, onChange = none,
-  onFinish = none, onEvent = none, onContext = none, grid, invite, enabled = false,
+  onFinish = none, onEvent = none, onContext = none, grid, invite, preset, enabled = false,
 }) {
   const lifecycle = new AbortController()
   const { signal } = lifecycle
   const prefs = preferences()
   const ctx = {
-    prefs, teams, grid, enabled, vip:getRewards().vip,
+    prefs, teams, grid, enabled, vip:getRewards().vip, choice:'',
+    preset:enabled && view==='host' ? roomPreset(preset) : null,
     panel:enabled && view === 'room' ? 'rooms' : 'create',
     answers:[], checked:false, loading:false, issue:'', cursor:0,
     notice:announcements[0], promo:'Game night', quarter:-1, regulation:false, example:'welcome',
     form:{
       name: validLabel(club?.name) ? club.name : '', title:'Game Night',
+      kind:'group', seats:20, calls:false, acceptCalls:false,
       marker:publicMarker(getEquipped()), showMarker:true,
       tier:prefs.tier, color:prefs.color, boost:prefs.boost, vipOnly:false,
       cap:prefs.cap, count:4, vipCount:0, real:Math.min(12, 4 * prefs.cap), allCheered:true,
       week:0, match:teams[game?.match] ? game.match : 0, fixture:'',
     },
   }
+  function adaptExample() {
+    const form = ctx.form
+    if (form.seats===2 && form.boost===boosts[2]) form.boost = boosts[0]
+    form.count = Math.min(form.count,form.seats)
+    form.vipCount = Math.min(form.count,form.vipCount)
+    form.real = clamp(form.real,form.count,maxFill(form))
+  }
+  function useMode(kind) {
+    const f = ctx.form
+    if (kind===f.kind) return
+    const config = ctx.preset?.kind===kind ? ctx.preset :
+      kind==='friend' ? roomPreset({kind,match:f.match,fixture:f.fixture}) :
+        kind==='group' ? {kind,seats:20,title:'Game Night'} : null
+    if (!config) return
+    const title = ['Game Night','Friend Challenge','Private Daily'].includes(f.title) ? config.title : f.title
+    Object.assign(f,config,{title})
+    adaptExample()
+  }
+  if (ctx.preset) useMode(ctx.preset.kind)
   onContext(null)
   root.innerHTML = '<div class="cm-surface">' +
     '<div class="cm-feedback" role="alert" hidden></div><div class="cm-status" role="status"></div><div class="cm-body"></div>' +
@@ -81,12 +102,13 @@ export function mountCommunity(root, {
     if (same) return same.focus({preventScroll:true})
     // A phase change can replace or disable the focused button. Give keyboard
     // users a sensible next step without stealing focus outside this module.
-    const next = {ready:'unready',unready:'ready',quick:'ready',clear:'quick',lock:'advance'}[focus.cm]
+    const next = {ready:'unready',unready:'ready',quick:'ready',clear:'quick',
+      lock:ctx.room?.calls ? 'call-home' : 'advance',advance:'call-home',seal:'advance'}[focus.cm]
     const target = next && body.querySelector('[data-cm="'+next+'"]:enabled')
     const result = body.querySelector('.cm-recap [data-cm-heading]')
     const fallback = result && body.clientWidth<=855 ? body.querySelector('.cm-score') :
       result || body.querySelector('[data-cm-heading]')
-    const destination = target || fallback
+    const destination = target || (focus.cm==='seal' && body.querySelector('[data-cm-heading="calls"]')) || fallback
     destination?.focus()
   }
   const modal = topic => showDialog(dialog, topic)
@@ -109,13 +131,20 @@ export function mountCommunity(root, {
     else if (prev.locked !== room.locked) toast('Board locked. Digits revealed.')
     else if (prev.count !== room.count && prefs.people) toast(room.count + ' players in the room')
     else if (prev.announcement !== room.announcement && prefs.message) toast(room.announcement)
+    else if (prefs.ready && room.me===0 && readyToPlay(room) && !readyToPlay(prev))
+      toast('Calls are in. Play Q' + (room.turn+1) + ' when ready.')
     else if (prefs.ready && room.count >= 2 && !room.locked && room.players.every(p=>p.ready) &&
       !prev.players.every(p=>p.ready)) toast('Everyone is ready')
+  }
+  function readyToPlay(room) {
+    return room.callState && room.turn<4 && room.players.every((p,i)=>p.left || room.callState.submitted[i])
   }
 
   async function postResult(room) {
     if (posting || !ctx.verified || room.turn!==4 || finishedRoom===seat.id) return
-    const result = {...room,id:seat.id}
+    // The local rewards journal and coaches never need individual calls.
+    const {callState, ...publicResult} = room
+    const result = {...publicResult,id:seat.id}
     const current = () => !signal.aborted && ctx.room===room && seat?.id===result.id &&
       access(result.id)?.secret===seat.secret
     posting = true
@@ -144,13 +173,20 @@ export function mountCommunity(root, {
     if (ctx.room && room.rev <= ctx.room.rev && !ctx.paymentFailed && ctx.verified !== false) return
     const previous = ctx.room
     if (previous?.turn !== room.turn) { ctx.quarter = -1; ctx.regulation = false }
+    if (previous?.turn !== room.turn || room.callState?.mine) ctx.choice = ''
     if (previous?.invite && previous.invite !== room.invite) dismiss()
     if (!previous) ctx.notice = room.announcement
     Object.assign(ctx,{ room, loading:false, issue:'', preview:null })
     if (previous && previous.turn !== room.turn && prefs.score) {
       const q = room.quarters?.at(-1)
       if (q) status.textContent = (room.turn===4 ? 'Final' : 'Quarter ' + room.turn) +
-        '. Home ' + q.home + ', away ' + q.away + '. Square ' + (q.index+1) + '.'
+        '. Home ' + q.home + ', away ' + q.away + '. Square ' + (q.index+1) + '.' +
+        (room.callState && room.turn<4 ? ' Choose a call or pass for Q' + (room.turn+1) + '.' : '')
+    } else if (room.callState && room.turn<4) {
+      const active = room.players.filter(p=>!p.left).length
+      status.textContent = 'Q' + (room.turn+1) + '. ' +
+        (room.callState.mine ? 'Your response is sealed. ' : 'Call or pass. ') +
+        room.callState.submitted.filter(Boolean).length + ' of ' + active + ' responses in.'
     }
     report()
     onContext(coachRoom(ctx))
@@ -206,12 +242,14 @@ export function mountCommunity(root, {
     clearTimeout(poll)
     pending = null
     draft = null
+    ctx.form.acceptCalls = false
+    ctx.choice = ''
     status.textContent = ''
     onContext(null)
     seat = access(id)
     finishedRoom = null
     Object.assign(ctx,{ issue:'', loading:true, preview:null, room:null, verified:undefined,
-      paymentFailed:false, cursor:0, quarter:-1, regulation:false, promo:'Game night' })
+      paymentFailed:false, reviewLineup:false, cursor:0, quarter:-1, regulation:false, promo:'Game night' })
     report()
     draw()
     const clean = typeof value==='object' && parseInvite('#room=' + id + '.' + value.key + '.' + value.invite)
@@ -270,16 +308,18 @@ export function mountCommunity(root, {
     let identity
     if (create || joining) {
       if (joining && !draft) return
+      if (joining && ctx.preview?.calls && !f.acceptCalls) return report('Agree to call or pass each quarter to join.')
       identity = {
         name:f.name.trim(), marker:f.showMarker ? f.marker : '', vip:getRewards().vip,
-        ...(joining ? draft : {
+        ...(joining ? {...draft,...(ctx.preview?.calls ? {acceptCalls:true} : {})} : {
           secret:randomHex(32), title:f.title.trim(), tier:f.tier, color:f.color, boost:f.boost, cap:f.cap,
           match:f.match, fixture:f.week ? f.fixture : '', vipOnly:f.tier>=50 && f.vipOnly,
+          ...(f.calls ? {calls:true} : {}), ...(f.seats===2 ? {seats:2} : {}),
         }),
       }
     } else identity = credentials(seat)
     if (action==='pick' || action==='unready') {
-      more = {...more,expectedPicks:ctx.room.players[ctx.room.me].picks}
+      more = {...more,expectedPicks:ctx.room.players[ctx.room.me].picks,expectedPickRevision:ctx.room.pickRevision}
     }
     sending = true
     epoch++
@@ -299,10 +339,11 @@ export function mountCommunity(root, {
         if (signal.aborted) return
         await applyRoom(latest)
         const mine = latest.players[latest.me]
-        if (mine.picks.length!==more.expectedPicks.length ||
+        if (latest.pickRevision!==more.expectedPickRevision || mine.picks.length!==more.expectedPicks.length ||
             mine.picks.some((value,i)=>value!==more.expectedPicks[i])) return toast(err.message)
         if (latest.locked || mine.ready || mine.picks.length >= seatCap(latest)) return
-        result = await requestRoom({action:'pick',...identity,expectedPicks:mine.picks,picks:randomPicks(latest)},signal)
+        result = await requestRoom({action:'pick',...identity,expectedPicks:mine.picks,
+          expectedPickRevision:latest.pickRevision,picks:randomPicks(latest)},signal)
       }
       if (signal.aborted) return
       if (result.closed || result.left) {
@@ -346,11 +387,15 @@ export function mountCommunity(root, {
       }
       if ((err.status === 403 || err.status === 404) && (seat || joining)) {
         if (seat) forget(seat.id)
-        return errorPage(err.message)
+        return errorPage(err.message,joining && err.status===403)
       }
       report(err.message)
       if (err.status === 409 && seat) {
         conflict = true
+        if (action==='lock') {
+          ctx.reviewLineup = true
+          draw()
+        }
         toast(err.message)
       } else feedback.scrollIntoView({block:'nearest'})
     } finally {
@@ -415,7 +460,7 @@ export function mountCommunity(root, {
   function savePrefs() {
     const ok = savePreferences(prefs)
     Object.assign(ctx.form,{tier:prefs.tier,color:prefs.color,boost:prefs.boost,cap:prefs.cap})
-    ctx.form.real = Math.min(maxFill(ctx.form),ctx.form.real)
+    adaptExample()
     toast(ok ? 'Host settings saved.' : 'Saved in this tab only.')
   }
   root.addEventListener('input', event => {
@@ -462,8 +507,7 @@ export function mountCommunity(root, {
     form[field] = typeof form[field] === 'number' ? Number(value) : value
     if (field==='week') form.fixture = form.week ? fixturesForWeek(form.week)[0].id : ''
     if (field==='tier' && form.tier<50) form.vipOnly = false
-    form.vipCount = Math.min(form.count, form.vipCount)
-    form.real = clamp(form.real,form.count,maxFill(form))
+    adaptExample()
     draw()
   },{signal})
 
@@ -489,8 +533,11 @@ export function mountCommunity(root, {
 
   function confirm(action, index) {
     const member = action==='remove' ? ctx.room.players[index] : null
-    pending = {action, payload:member ? {member:member.id} : {}}
-    modal(confirmDialog(action,member?.name,ctx.paymentFailed))
+    // Confirm the lineup the host actually saw, even if the room changes
+    // while the confirmation dialog is open.
+    pending = {action, payload:member ? {member:member.id} :
+      action==='lock' ? {expectedLineupRevision:ctx.room.lineupRevision} : {}}
+    modal(confirmDialog(action,member?.name,ctx.paymentFailed,ctx.room))
   }
 
   root.addEventListener('click', event => {
@@ -508,6 +555,10 @@ export function mountCommunity(root, {
     if (key==='info') return modal(infoDialog(value))
     if (key==='go') return go(value)
     if (key==='open') return go('room',value)
+    if (key==='mode' && !r) {
+      useMode(value)
+      return draw()
+    }
     if (action==='ask') {
       dismiss()
       return ask('phil','How do I host a community board and earn a group bonus?')
@@ -579,6 +630,14 @@ export function mountCommunity(root, {
     if (action==='unready') return act('unready')
     if (action==='quick') return act('pick',{picks:randomPicks(r)},true)
     if (action==='clear') return act('pick',{picks:[]})
+    if (r.callState && r.turn<4 && !r.callState.mine) {
+      if (key==='call' && roomCalls.includes(value)) {
+        ctx.choice = value
+        return draw()
+      }
+      if (action==='seal' && roomCalls.includes(ctx.choice))
+        return act('call',{turn:r.turn,value:ctx.choice})
+    }
     if (action==='advance') return act('advance',{turn:r.turn})
     if (key==='quarter' || action==='overtime') {
       ctx.quarter = action==='overtime' ? 3 : Number(value)

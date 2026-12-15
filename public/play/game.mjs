@@ -149,7 +149,7 @@ function help(){
   const pick=r?'Choose at least one square and tap Ready. Every guest needs one open spot.':
     s.party?'The first player chooses, then passes this device. Each seat needs a different square.':
       'Tap an open number or use Quick pick. Tap again to release it. Arrow keys move, Space selects.';
-  const lock=r?'The host locks the board when everyone is ready and plays each quarter.':
+  const lock=r?(r.calls?'After lock, seal a call or pass before each quarter. The host plays when everyone has answered. Correct calls break ties on direct hits.':'The host locks the board when everyone is ready and plays each quarter.'):
     s.config.tier?'Review the entry in practice credits. Confirm to lock your picks and show the digits.':
     s.party?'The draw starts when the last player locks in.':'Lock in to reveal the shuffled digits.';
   const extra=r?'Send a preset reaction before the final. Everyone gets 5 credits per teammate, up to 20, plus 10 each if all react.':
@@ -489,7 +489,7 @@ async function share(){
   const url=await shareGame(withFixture(s),club);
   show('Challenge a friend',`<p>The link includes your nickname and picks. Send it only to people you trust. ${s.game.version===3 || s.game.phase!=='final'?'Both sets of picks play on a fresh draw on your friend’s device.':'This completed legacy game shares its original draw.'}</p>
     <input readonly id="link" aria-label="Challenge link"><button class="primary" data-action="copy">Copy link ${icon('share')}</button>
-    ${roomsEnabled?'<button class="textbutton" data-go="host">Want a live group board? Host a room</button>':'<button class="textbutton" data-action="party">Play on one device</button>'}`);
+    ${roomsEnabled?'<button class="secondary" data-action="friend">Host a private two-player board</button><button class="textbutton" data-go="host">Set up a group room</button>':'<button class="textbutton" data-action="party">Play on one device</button>'}`);
   $('#link').value=url; $('#link').select();
 }
 function openChallenge(){
@@ -508,7 +508,7 @@ function coachState(){
   return {view,club,game,...(room?.match||match()),rewards:getRewards(),week:f?.week,partySize:room?.count??s.party?.players.length??1,
     duel:!room && s.duel ? duelResult(s.duel,game,s.calls) : null,
     credits:readBank().cents/100,markerName:listMarkers().find(m=>m.id===getEquipped())?.name,
-    roomsEnabled,pickLimit:room?(room.pickLimit??Math.min(room.cap || 5,room.players?.[room.me]?.vip?10:5)):(s.party?3:pickLimit(game)),tier:room?.rules?.tier??s.config.tier,rules:room?'community':'house',fill:room?.fill??s.config.fill,
+    roomsEnabled,roomCalls:room?.calls===true,pickLimit:room?(room.pickLimit??Math.min(room.cap || 5,room.players?.[room.me]?.vip?10:5)):(s.party?3:pickLimit(game)),tier:room?.rules?.tier??s.config.tier,rules:room?'community':'house',fill:room?.fill??s.config.fill,
     round:f?.round||'',vip:getRewards().vip,results:periodResults(game,f?.round)};
 }
 function rewardRoom(r){
@@ -560,7 +560,7 @@ function go(next,arg,fromLink=false){
     if(activity.orange)awardBonus('arcade:'+Math.floor(Date.now()/86400000),1000,'First arcade round today','Arcade bonus').then(header);
     header();toast('Round complete · +'+xp+' XP'+(activity.orange?' · +10 practice credits':''));coach.notify('arcade');
   }});
-  else if(next==='lounge'||next==='profile')cleanup=mountClub(main,{...shared,game:()=>withFixture(book.current),teams,onPlay:newBoard,
+  else if(next==='lounge'||next==='profile')cleanup=mountClub(main,{...shared,game:()=>withFixture(book.current),teams,onPlay:newBoard,onHost:preset=>go('host',preset),
     onShare:g=>recordActivity('share',boardKey(g)),
     extras:()=>extras({view,club,boards:visible(),rooms:roomSummary(),roomsEnabled,rewards:getRewards(),team:getFavorite(),balance:readBank().cents})});
   else if(['schedule','season','rewards'].includes(next))cleanup=mountSeason(main,{...shared,onPlay,active:active()});
@@ -578,9 +578,10 @@ function go(next,arg,fromLink=false){
       },select:arg==='select'?applyMarker:undefined,allPicks:assignSquare===null});
   }
   else if(next==='host'||next==='room'){
-    const invite=arg||roomInvite;
+    const preset=next==='host' && typeof arg==='object' ? arg : null;
+    const invite=next==='room' ? arg||roomInvite : null;
     if(next==='room')roomInvite=null;
-    cleanup=mountCommunity(main,{...shared,game:s.game,teams,grid,invite,enabled:roomsEnabled,
+    cleanup=mountCommunity(main,{...shared,game:s.game,teams,grid,invite,preset,enabled:roomsEnabled,
       onFinish:roomFinish,onContext:r=>{
         const old=roomContext;
         roomContext=r;
@@ -633,6 +634,7 @@ const actions={
   },
   markers:()=>markerMenu(),one:i=>markerMenu(i),use:i=>applyMarker(listMarkers()[i].id),
   markerStudio:()=>go('studio','select'),
+  friend:()=>roomsEnabled && go('host',{kind:'friend',match:book.current.game.match,fixture:book.current.config.fixture}),
   rooms:()=>go(roomSummary().length?'room':'host'),
   party:partyMenu,host:startParty,ready:()=>{modal.close();window.scrollTo(0,0);},
   tiers:chooseTier,setTier,pick,lock:review,receipt:()=>show('Practice breakdown',receiptHTML(book.current,statement(book.current))),

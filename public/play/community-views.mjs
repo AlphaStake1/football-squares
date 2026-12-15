@@ -1,11 +1,11 @@
 import { fmt, estimate, tiers } from './pool.mjs'
-import { announcements, reactions, colors, boosts } from './room-options.mjs'
+import { announcements, reactions, colors, boosts, roomCalls } from './room-options.mjs'
 import { alerts, goals, groups, stages, preview, balance, roomSummary, hostStats, allowance, seatCap, personalCap, openSeats, maxFill } from './community-data.mjs'
 import { fixturesForWeek, getFixture, rounds } from './season-fixtures.mjs'
 import { markerHTML } from './studio-atoms.mjs'
 import { publicMarker } from './studio-store.mjs'
 import { hostStyles, hostTip, playExamples, roomStage } from './community-coach.mjs'
-import { scoringPeriods } from './scoring.mjs'
+import { rankSeats } from './community-standings.mjs'
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')
 const btn = (action, text, cls = '', extra = '') =>
@@ -44,6 +44,11 @@ const selection = n => n === 1 ? '1 square' : n + ' squares'
 const vacancy = n => n === 1 ? '1 seat open' : n + ' seats open'
 const square = i => String(i+1).padStart(2, '0')
 const passText = 'VIP-only rooms require a free season pass for every player.'
+const callNames = {home:'Home',tie:'Tie',away:'Away',pass:'Pass'}
+const callRules = 'After the digits appear, everyone must call or pass before each quarter. ' +
+  'Predict who scores more points that quarter. Q4 includes overtime. Choices lock when sealed and appear after play. ' +
+  'Correct calls break direct-hit ties only. No extra credits, XP or points.'
+const callInfo = () => info('calls','Quarter call rules')
 const policies = `<p class="cm-note">Practice only. Use a nickname and keep personal details out of room titles.
   Players see nicknames, public markers, picks and reactions. Links grant admission before kickoff.
   Rooms expire after 24 hours. Hosts can close them sooner.</p>`
@@ -71,7 +76,7 @@ function projected(ctx) {
       <span>Practice credits · ${split.real} player + ${split.crowd} simulated squares</span></div>
     ${sheet(split.rules,split)}
     <div class="cm-pair">
-      ${field('count','Players',Array.from({length:19},(_,i)=>i+2),form.count)}
+      ${field('count','Players',Array.from({length:(form.seats || 20)-1},(_,i)=>i+2),form.count,disabled(form.seats===2))}
       ${field('real','Player squares',Array.from({length:maxFill(form)-form.count+1},(_,i)=>i+form.count),form.real)}
     </div>
     ${form.cap > 5 && !split.rules.vipOnly ? field('vipCount','VIP seats in example',
@@ -91,27 +96,38 @@ export function setup(ctx) {
   const premium = form.tier >= 50
   const impossible = form.boost === boosts[2] && form.cap < 5
   const showUpgrade = premium && form.vipOnly && !vip
+  const friend = form.kind==='friend', daily = form.kind==='daily'
+  const modes = [['group','Group'],['friend','One friend']]
+  if (ctx.preset?.kind==='daily') modes.push(['daily','Private Daily'])
   return `<div class="cm-cols">
     <section class="cm-panel">
       <div class="cm-line"><h2>Set up a board</h2>${info('host','How to start a room')}</div>
-      <p>2–20 players · ${Math.max(5000, form.tier * form.cap).toLocaleString('en-US')} room credits per player</p>
+      ${enabled ? `<div class="cm-modes" role="group" aria-label="Room format">
+        ${join(modes.map(([key,label])=>btn('mode-'+key,label,'cm-plain',press(form.kind===key))))}
+        </div>
+        ${friend ? '<p class="cm-note">Invite one friend. The second seat closes the room to new players. Both of you play a fresh draw.</p>' :
+          daily ? '<p class="cm-note">Invite your group to today’s matchup. This private draw is separate from the solo Daily and every other room.</p>' : ''}` : ''}
+      <p>${friend ? '2' : '2–20'} players · ${Math.max(5000, form.tier * form.cap).toLocaleString('en-US')} room credits per player</p>
       ${enabled ? `<div class="cm-pair">${input('title','Room title',form.title,28,'No personal details')}
       ${who(ctx)}</div>` : ''}
       <div class="cm-pair">
-        ${field('week','Schedule',weekOptions,form.week)}
-        ${field(form.week ? 'fixture' : 'match','Matchup',menu,form.week ? form.fixture : form.match)}
+        ${field('week','Schedule',weekOptions,form.week,disabled(daily))}
+        ${field(form.week ? 'fixture' : 'match','Matchup',menu,form.week ? form.fixture : form.match,disabled(daily))}
         ${field('tier','Practice credits',tierOptions,form.tier)}
         ${field('color','Room color',colors,form.color)}
       </div>
       <div class="cm-pair">
         ${field('cap','Limit per player',caps,form.cap)}
-        ${field('boost','Simulated crowd',boosts,form.boost)}
+        ${field('boost','Simulated crowd',friend ? boosts.slice(0,2) : boosts,form.boost)}
       </div>
       <p class="cm-note">${capCopy(form.cap)} ${crowdCopy(form.boost,form.cap)}</p>
       ${impossible ? '<p class="cm-warning">For Players only, set a limit of at least five or choose a simulated crowd.</p>' : ''}
       ${premium ? toggle('vipOnly','VIP members only',form.vipOnly) : ''}
       ${showUpgrade ? `<p>${passText} ${btn('go-season','Get a pass ↗','cm-link')}</p>` : ''}
-      ${enabled ? `${policies}
+      ${enabled ? `<div class="cm-agreement">
+        <div class="cm-line">${toggle('calls','Play with sealed quarter calls',form.calls)}${callInfo()}</div>
+        <p class="cm-note">${form.calls ? callRules : 'Optional tiebreak. Every player agrees to call or pass four times.'}</p>
+        </div>${policies}
         ${btn('create','Open a private room →','cm-main cm-wide',disabled(showUpgrade || impossible))}` :
         `<p class="cm-warning">Private links are unavailable on this site. Try the calculator, then start a separate Game night on one device.</p>
          <button type="button" class="cm-btn cm-main" data-action="party">Play on one device →</button>`}
@@ -276,13 +292,18 @@ export function joinView(ctx) {
     <div class="cm-kicker">Guest invitation · ${expiry(r.expires)}</div>
     <h1 tabindex="-1" data-cm-heading>${escape(r.title)}</h1><h2>${escape(matchup(roomPair(ctx,r)))}</h2>
     <p>${r.count} playing · ${vacancy(slots)} · ${r.rules.tier} practice credits per square</p>
-    <p>${crowdCopy(r.boost, r.cap)} This matchup uses a new simulated draw.</p>
+    <p>${r.seats===2 ? 'One host and one guest. ' : ''}${crowdCopy(r.boost, r.cap)} This matchup uses a new simulated draw.</p>
+    ${r.calls ? `<div class="cm-agreement">
+      <div class="cm-line"><strong>Sealed quarter calls</strong>${callInfo()}</div>
+      <p class="cm-note">${callRules}</p>
+      ${slots && !vipNeeded ? toggle('acceptCalls','I agree to call or pass before each quarter.',ctx.form.acceptCalls) : ''}
+      </div>` : ''}
     ${slots ? who(ctx) : ''}${policies}
-    ${!slots ? `<p class="cm-warning" role="status">Room full. Every player needs a square. Check again if someone releases a spot.</p>
+    ${!slots ? `<p class="cm-warning" role="status">Room full. ${r.seats===2 ? 'Both seats are taken.' : 'Every player needs a square. Check again if someone releases a spot.'}</p>
       ${btn('retry','Check for a seat','cm-main')}` :
       vipNeeded ? `<p class="cm-warning">${passText} Reopen your invitation after activating a pass.</p>
       ${btn('go-season','Get a free pass ↗','cm-main')}` :
-      btn('join','Join this room →','cm-main')}
+      btn('join','Join this room →','cm-main',disabled(r.calls && !ctx.form.acceptCalls))}
     ${btn('go-host','Back to host desk','cm-link')}
   </section><section class="cm-panel">
     <h2>Your room credits</h2>
@@ -297,19 +318,42 @@ export function joinView(ctx) {
 // The room projection has already disclosed these quarter results. Never
 // predict a future period or infer a prize from a simulated seat.
 export function roomStandings(r) {
-  const periods = r.locked ? scoringPeriods((r.quarters || []).slice(0,r.turn)) : []
-  const rows = r.players.map((player,seat)=>{
-    const wins = periods.flatMap((q,i)=>player.picks.includes(q.index) ? [i===4 ? 'OT' : 'Q'+(i+1)] : [])
-    const prize = r.locked && r.turn===4 ? r.statement?.totals?.[seat] ?? null : null
-    return {seat,wins,hits:wins.length,prize}
-  }).sort((a,b)=>b.hits-a.hits || a.seat-b.seat)
-  let rank = 0
-  return rows.map((row,i)=>{
-    const same = rows[i-1]?.hits===row.hits
-    if (!same) rank = i+1
-    return {...row,rank:periods.length ? rank : null,
-      tied:!!periods.length && (same || rows[i+1]?.hits===row.hits)}
-  })
+  const rows = r.locked && r.calls ? r.callState.standings :
+    rankSeats(r.players, r.locked ? (r.quarters || []).slice(0,r.turn) : [])
+  return rows.map(row=>({...row,
+    prize:r.locked && r.turn===4 ? r.statement?.totals?.[row.seat] ?? null : null,
+  }))
+}
+
+function callRecap(r) {
+  const last = r.callState.results.at(-1)
+  if (!last) return ''
+  const mine = last.choices[r.me]
+  const result = mine==='pass' ? 'You passed.' :
+    mine===last.winner ? 'You called it!' : 'Your call was ' + callNames[mine] + '.'
+  return `<p class="cm-last-call"><strong>Q${r.turn}${r.quarters.at(-1)?.regulation ? ' + OT' : ''} points
+    · ${last.home}–${last.away} · ${callNames[last.winner]}</strong> · ${result}</p>`
+}
+
+function callHistory(r) {
+  const {results} = r.callState
+  if (!results.length) return ''
+  return `<details class="cm-history" data-cm-drawer="calls"><summary>Review quarter calls</summary>
+    <p class="cm-note">Quarter points show Home first. A check marks a correct call. A dash means the player left without calling.</p>
+    <table aria-label="Revealed calls by player">
+      <thead><tr><th scope="col">Player</th>${join(results.map((q,i)=>
+        `<th scope="col">Q${i+1}${r.quarters[i].regulation ? ' + OT' : ''}<br>${q.home}–${q.away}</th>`))}</tr></thead>
+      <tbody><tr><th scope="row">Winner</th>${join(results.map(q=>`<td>${callNames[q.winner]}</td>`))}</tr>
+        ${join(r.players.map((p,seat)=>`<tr ${seat===r.me ? 'class="cm-mine"' : ''}>
+          <th scope="row">${p.left ? 'Seat '+(seat+1) : escape(p.name)}${seat===r.me ? ' · You' : ''}</th>
+          ${join(results.map(q=>{
+            const choice = q.choices[seat]
+            const name = callNames[choice] || '–'
+            return choice===q.winner ? `<td class="cm-right" aria-label="${name}, correct">${name} ✓</td>` : `<td>${name}</td>`
+          }))}</tr>`))}
+      </tbody>
+    </table>
+  </details>`
 }
 
 function rankings(r) {
@@ -319,7 +363,9 @@ function rankings(r) {
     <div class="cm-line"><h2 tabindex="-1" data-cm-heading="standings">Standings</h2>
       ${info('ranks','How room standings work')}</div>
     <p class="cm-note">${!r.turn ? 'Ranks appear after the first quarter.' :
+      r.calls ? 'Direct hits first. Correct calls break ties. Equal totals share a rank.' :
       'Ranked by direct hits. Equal hits share a rank.'}${final ? ' Room prizes only.' : ''}</p>
+    ${final && r.calls ? callRecap(r) : ''}
     <table aria-label="Direct hits by player">
       <thead><tr><th scope="col">Rank</th><th scope="col">Player</th>
         <th scope="col">Hits</th>${final ? '<th scope="col">Prize</th>' : ''}</tr></thead>
@@ -333,6 +379,8 @@ function rankings(r) {
             ${marker ? markerHTML(marker,28) : '<span class="cm-seat">'+(row.seat+1)+'</span>'}
             <div><strong>${escape(p.name)}${mine ? ' · You' : ''}</strong>
               <span>Seat ${row.seat+1}${row.seat===0 ? ' · Host' : ''}${p.vip ? ' · VIP' : ''} · ${selection(p.picks.length)}</span>
+              ${r.calls ? `<span class="cm-call-count">${row.correct} correct ${row.correct===1 ? 'call' : 'calls'}${final ? '' :
+                p.left ? ' · Left' : ' · Q' + (r.turn+1) + (r.callState.submitted[row.seat] ? ' sealed' : ' pending')}</span>` : ''}
               ${row.wins.length ? '<span class="cm-wins">'+row.wins.join(' · ')+'</span>' : ''}
               ${p.cheer ? '<span class="cm-quote">'+escape(p.cheer)+'</span>' : ''}
             </div></div></th>
@@ -340,6 +388,7 @@ function rankings(r) {
         </tr>`
       }))}</tbody>
     </table>
+    ${r.calls ? callHistory(r) : ''}
     <p class="cm-note">${r.real} player picks · ${r.crowd} simulated · ${100-r.fill} open at kickoff</p>
   </section>`
 }
@@ -385,7 +434,7 @@ function lead(ctx) {
     <div class="cm-line"><h2 tabindex="-1" data-cm-heading="host">Host controls</h2>${info('host','Leading the group')}</div>
     ${!r.locked ? `<div class="cm-tools">${openSeats(r) ? btn('invite','Invite friends','cm-main') : '<strong>Room full</strong>'}
       ${btn('rotate','Renew link','cm-link')}</div>
-      ${field('boostRoom','Crowd',r.cap < 5 ? boosts.slice(0,2) : boosts,r.boost,disabled(!canChange))}
+      ${field('boostRoom','Crowd',r.cap < 5 || r.seats===2 ? boosts.slice(0,2) : boosts,r.boost,disabled(!canChange))}
       <p class="cm-note">${canChange ? crowdCopy(r.boost,r.cap) : 'Ask everyone to edit their picks before changing the crowd.'}</p>` : ''}
     ${coaching(ctx)}
     ${field('notice','Announcement',announcements,ctx.notice)}
@@ -403,7 +452,7 @@ function activity(ctx) {
   </details>`
 }
 
-function controls(r) {
+function controls(r, reviewLineup) {
   const mine = r.players[r.me]
   const ready = r.players.filter(p=>p.ready).length
   const limit = seatCap(r)
@@ -424,6 +473,39 @@ function controls(r) {
       btn('clear','Clear','cm-link',disabled(!mine.picks.length))}
       ${r.me===0 && mine.ready ? btn('lock','Lock board →','cm-main',disabled(!canLock)) : ''}</div>
     <p class="cm-note">${ready}/${r.count} ready · ${tip}</p>
+    ${reviewLineup && r.me===0 ? `<div class="cm-warning cm-review" role="alert">
+      The room changed before kickoff. Review the players, picks and crowd before trying again.
+      ${btn('jump-standings','Review players','cm-link')}</div>` : ''}
+    ${r.calls ? '<p class="cm-note">Quarter calls on · Call or pass before each quarter. Correct calls break ties.</p>' : ''}
+  </section>`
+}
+
+function callControls(r,pair,ctx) {
+  const {mine,submitted} = r.callState
+  const active = r.players.filter(p=>!p.left).length
+  const n = submitted.filter(Boolean).length
+  const ready = n===active
+  const turn = 'Q' + (r.turn+1)
+  const title = mine ? 'Your ' + turn + ' response · ' + callNames[mine] :
+    'Who scores more in ' + turn + '?'
+  const helper = mine ? ready ?
+    r.me===0 ? 'All responses are in. Play to reveal the calls.' : 'All responses are in. Waiting for the host.' :
+    'Waiting for the other players. Check standings to see who’s ready.' :
+    'Count this quarter only.' + (r.turn===3 ? ' Include any overtime.' : '') + ' A sealed response is final.'
+  return `<section class="cm-panel cm-decide" aria-labelledby="cm-call-title">
+    ${callRecap(r)}
+    <div class="cm-line"><h2 tabindex="-1" id="cm-call-title" data-cm-heading="calls">${title}</h2>${callInfo()}</div>
+    <p class="cm-note">${helper}</p>
+    ${mine ? '' : `<div class="cm-options" role="group" aria-labelledby="cm-call-title">
+      ${join(roomCalls.map(value=>{
+        const side = pair[value]
+        const label = callNames[value] + (side ? '<small>' + escape(side.abbr) + '</small>' : '')
+        return btn('call-'+value,label,'cm-plain',press(ctx.choice===value))
+      }))}</div>`}
+    <div class="cm-line"><span>${n} of ${active} sealed</span>
+      ${!mine ? btn('seal',ctx.choice ? 'Seal ' + callNames[ctx.choice] : 'Seal response','cm-main',disabled(!ctx.choice)) :
+        r.me===0 ? btn('advance','Play '+turn+' →','cm-next',disabled(!ready)) : ''}
+    </div>
   </section>`
 }
 
@@ -448,7 +530,7 @@ function scoring(r, pair, ctx) {
         press(period===selected && (!period.regulation || ctx.regulation))) +
         (period.regulation ? btn('overtime','OT','cm-q',press(period===selected && !ctx.regulation)) : '')))}</div>` : ''}
       <p>${note}</p>
-      ${pending ? r.me===0 ? btn('advance','Play Q' + (r.turn+1) + ' →','cm-next') :
+      ${pending && !r.calls ? r.me===0 ? btn('advance','Play Q' + (r.turn+1) + ' →','cm-next') :
         `<strong>Waiting for Q${r.turn+1}</strong>` : ''}
     </div>
     ${r.turn===3 && !r.players[r.me].cheer ? '<p>Last chance to cheer before the final.</p>' : ''}
@@ -502,7 +584,7 @@ function result(r, ctx) {
 }
 
 export function coachRoom(ctx) {
-  const { key, invite, secret, ...r } = ctx.room
+  const { key, invite, secret, callState, ...r } = ctx.room
   const { home, away } = roomPair(ctx, r)
   const game = {
     phase: !r.locked ? 'picking' : r.turn===4 ? 'final' : 'playing',
@@ -540,7 +622,7 @@ export function roomPage(ctx) {
     <div class="cm-columns">
       <div class="cm-stack cm-play">
         ${scoring(r,pair,ctx)}
-        ${r.locked ? '' : controls(r)}
+        ${!r.locked ? controls(r,ctx.reviewLineup) : r.calls && !final ? callControls(r,pair,ctx) : ''}
         <div class="cm-grid" role="region" aria-label="Game board" tabindex="-1" data-cm-heading="grid">${grid}</div>
       </div>
       <aside class="cm-stack cm-side" aria-label="Room details">
@@ -551,6 +633,7 @@ export function roomPage(ctx) {
         ${activity(ctx)}
         <details class="cm-panel cm-log" data-cm-drawer="split"><summary>Room rules and draw</summary>
           <p>${escape(r.boost)} · ${r.rules.tier} credits per square. ${capCopy(r.cap)}</p>
+          ${r.calls ? '<p>' + callRules + '</p>' : ''}
           ${sheet(r.rules,estimate(r.rules,r.fill))}
           <div class="cm-tools">${btn('info-split','Split rules','cm-link')}${btn('proof','Draw details','cm-link')}</div>
         </details>
@@ -561,9 +644,15 @@ export function roomPage(ctx) {
 }
 
 const guidance = {
+  calls: ['How quarter calls work',
+    'After the digits appear, pick Home, Tie or Away for who scores more points during the next quarter. A scoreless quarter counts as a tie. Q4 includes any overtime in the same call.',
+    'Choose Pass to sit out a call. A pass earns no correct call. Tap Seal to send your choice. You cannot change a sealed response. Other players see only that you responded until the host plays the quarter.',
+    'Everyone still in the room must respond first. A disconnected player can return from My rooms on the same browser. There is no automatic pass. After the host plays, the group sees every response and its result.',
+    'Direct hits decide rank first. Correct calls break ties, with no extra XP, credits or season points. Individual choices stay in this room and remain anonymous after a player leaves.'],
   ranks: ['How room standings work',
     'Each direct square counts once per scoring period. A square can win more than once. In overtime, the regulation Q4 result and OT each count as a hit.',
-    'T means a tie. Players with the same hits share a rank, so two players tied for first leave third place next. Seat numbers match the small labels on the grid.',
+    'If quarter calls are enabled, correct calls break ties in hits. Q4 includes any overtime in a single call. A pass scores zero. In other rooms only hits count.',
+    'T means a shared rank. Two players tied for first leave third place next. Seat numbers match the small labels on the grid.',
     'Only seated players appear here. At the final, prizes include direct hits and any VIP or redistributed credits. Host shares and group bonuses are separate.'],
   split: ['How the pool works',
     'Only the direct square wins a period. The player pool splits 15%, 25%, 15%, 45%. If tied after four quarters, regulation Q4 and overtime split that last 45%.',
@@ -572,13 +661,14 @@ const guidance = {
   host: ['Leading the game',
     'Choose a title and nickname. Share your private invitation with people you trust. Each player chooses at least one square and taps Ready. The host can limit picks to 1–10. Standard players can pick up to five and VIP members up to ten.',
     'Each player starts with 5,000 room credits. At 1,000 per square, a limit over five raises that free starting balance for everyone to cover the limit.',
-    'At least two players and 97 filled squares are required. Standard adds simulated players to reach the minimum. Lock the board to reveal shuffled digits, then play each quarter.'],
+    'At least two players and 97 filled squares are required. Standard adds simulated players to reach the minimum. Lock the board to reveal shuffled digits, then play each quarter.',
+    'One friend limits the room to two people. Choose quarter calls only if everyone can stay for each round. In that mode all remaining players must call or pass before you play each quarter.'],
   bonus: ['Earn more together',
     'Each additional player adds five practice credits per person, up to 20. If everyone cheers before the final, each player gets another 10. Simulated seats do not count.',
     'Open the verified final on your own device before the host closes the room. Only this bonus transfers to your local practice wallet.'],
   room: ['Room privacy',
     'Invite links admit anyone who has them before kickoff. Use nicknames and only share with trusted players. Your browser saves access to your seat for up to 24 hours. Clearing site data may prevent you from returning.',
-    'While this room is open, the game checks for updates. Guests can leave to remove their nickname. After kickoff anonymous picks remain to preserve the draw. The host can close the room for everyone.'],
+    'While this room is open, the game checks for updates. Guests can leave to remove their nickname. After kickoff anonymous picks and sealed calls remain to preserve results. The host can close the room for everyone.'],
 }
 export function infoDialog(topic) {
   const [title, ...paragraphs] = guidance[topic]
@@ -586,7 +676,7 @@ export function infoDialog(topic) {
     `<div class="cm-tools">${btn('dismiss','Got it','cm-main')}${btn('ask','Ask OC Phil ↗','cm-link')}</div>`]
 }
 export function drawDialog(r, verified) {
-  return ['Draw details', `<p>The room records a fingerprint before picks lock. After the final, this device checks that the revealed seed produces the same fingerprint, digits and scores.</p>
+  return ['Draw details', `<p>The room records a fingerprint before the first pick. After the final, this device checks that the revealed seed produces the same fingerprint, digits and scores. ${r.calls ? 'Quarter calls cannot change the draw.' : ''}</p>
     <span>SHA-256 fingerprint</span><code>${escape(r.digest)}</code>
     ${r.turn===4 ? `<strong>${verified ? 'Draw verified' : 'Draw not verified'}</strong>
       <p>Seed ${r.seed} · Match ${r.match}</p><code>Salt ${escape(r.salt)}</code>` :
@@ -614,6 +704,7 @@ export function inviteBlurb(ctx) {
   }
   return text[ctx.promo] + r.title + ' · ' + matchup(roomPair(ctx,r)) + '. ' + r.rules.tier +
     ' practice credits per square. No purchases or cash prizes. ' +
+    (r.seats===2 ? 'One guest seat. ' : '') + (r.calls ? 'Call or pass before each quarter. ' : '') +
     (r.rules.vipOnly ? 'Free VIP pass required. ' : '') + 'Keep this invite private.'
 }
 export function pasteDialog() {
@@ -622,17 +713,21 @@ export function pasteDialog() {
       <textarea data-cm-invite rows="4" autocomplete="off" spellcheck="false" maxlength="1024"></textarea></label>
     <p data-cm-feedback role="alert"></p>${btn('preview','Preview room →','cm-main')}`]
 }
-export function confirmDialog(action, name, pending = false) {
+export function confirmDialog(action, name, pending = false, room = null) {
   const [title, body, label] = {
     close:['Close for everyone?', 'This deletes the room. Let all players view their results and receive their bonuses first.', 'Close room'],
-    leave:['Leave the room?', 'This removes your name and access. Locked picks remain anonymous. You cannot rejoin after kickoff.', 'Leave room'],
+    leave:['Leave the room?', 'This removes your name and access. Locked picks and any sealed calls remain anonymous. You cannot rejoin after kickoff.', 'Leave room'],
     remove:['Remove ' + name + '?', 'Their picks will be released. The current link stops working and you will need to share a new one.', 'Remove guest'],
     rotate:['Renew invitation?', 'This immediately disables all copies of the old invitation. Current players keep their seats.', 'Renew link'],
     lock:['Lock the board?', 'This reveals the digits and closes invitations. Nobody can change picks after this step.', 'Lock board'],
   }[action]
   const warning = pending && ['close','leave'].includes(action) ?
     '<p class="cm-warning">Your group bonus is pending. Cancel and retry the bonus before losing access to this result.</p>' : ''
-  return [title, `${warning}<p>${body}</p><div class="cm-tools">${btn('dismiss','Cancel','cm-plain')}
+  const review = action==='lock' && room ? `<div class="cm-lock-list">
+    <strong>${room.count} players · ${escape(room.boost)} · ${room.crowd} simulated</strong>
+    <ol>${join(room.players.map(p=>`<li>${escape(p.name)} · ${p.picks.map(square).join(', ')}</li>`))}</ol>
+    </div>` : ''
+  return [title, `${warning}<p>${body}</p>${review}<div class="cm-tools">${btn('dismiss','Cancel','cm-plain')}
     ${btn('confirm',label,'cm-main')}</div>`]
 }
 export function showDialog(dialog, [title, html]) {

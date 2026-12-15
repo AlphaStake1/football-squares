@@ -560,6 +560,41 @@ def settled_recovery(page, base):
         expect(page.locator("[data-verification]")).to_contain_text("Verified")
 
 
+def lounge_presets(page, base):
+    sent = []
+    page.on("request", lambda req: sent.append(req.method) if req.method == "POST" else None)
+    field = lambda name: page.locator('[data-cm-field="' + name + '"]')
+    page.goto(base + "#lounge")
+    page.locator('[data-club="private"]').press("Enter")
+    expect(field("title")).to_have_value("Private Daily")
+    expect(field("match")).to_be_disabled()
+    assert field("match").input_value() == str(page.evaluate("Math.floor(Date.now()/86400000)%4"))
+    expect(field("calls")).not_to_be_checked()
+    fit(page)
+    route(page, "lounge")
+    page.locator('[data-club="friend"]').click()
+    expect(field("title")).to_have_value("Friend Challenge")
+    expect(field("count")).to_have_value("2")
+    expect(field("count")).to_be_disabled()
+    fit(page)
+    week(page, 4, 0)
+    fixture = first_game(page)
+    action(page, "quick")
+    action(page, "lock")
+    expect(page.locator('[data-action="advance"]')).to_be_visible()
+    saved_board = saved(page)
+    action(page, "share")
+    page.locator('#modal [data-action="friend"]').click()
+    expect(field("title")).to_have_value("Friend Challenge")
+    expect(field("week")).to_have_value("4")
+    expect(field("fixture")).to_have_value(fixture[5:])
+    expect(field("calls")).not_to_be_checked()
+    assert not sent
+    route(page, "board")
+    assert saved(page) == saved_board
+    fit(page)
+
+
 def main():
     override = os.environ.get("GAME_BASE")
     def timeouts(page, limit):
@@ -586,6 +621,13 @@ def main():
         settled_recovery(page, base)
         assert not errors, errors
         print("PASS paid final recovers exactly from a stale draft and an interrupted fourth quarter")
+        page.close()
+        page = browser.new_page(viewport={"width":320,"height":740}, reduced_motion="reduce")
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        timeouts(page, 8000)
+        lounge_presets(page, base)
+        assert not errors, errors
+        print("PASS friend and daily room setup is private until the host submits")
         page.close()
         for width in (1366, 320, 390):
             errors = []

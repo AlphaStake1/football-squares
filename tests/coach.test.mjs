@@ -16,6 +16,18 @@ const match = {
 const ask = (question,state=match,id='b') => coachReply({state,question,id})
 const pages = new Set(['board','studio','locker','arcade','schedule','season','rewards','lounge','host','profile','rules','privacy','terms','wallet','verify','support','room','fantasy','collectibles','active'])
 
+test('the guide explains the room format without disclosing a private prediction',()=>{
+  const shared={...match,view:'room',rules:'community',partySize:3}
+  const enabled=ask('How do quarter calls work?',{...shared,roomCalls:true})
+  assert.match(enabled.body,/Seal it once/)
+  assert.match(enabled.body,/Correct calls break ties/)
+  assert.match(enabled.body,/Q4 includes overtime/)
+  assert.doesNotMatch(enabled.body,/10 XP/)
+  assert.match(ask('How do quarter calls work?',shared).body,/next room/)
+  assert.match(ask('How do quarter calls work?',{...match,partySize:2}).body,/Game night/)
+  assert.match(ask('How do quarter calls work?').body,/10 XP/)
+})
+
 test('each guide portrait is available locally and the catalog uses unique file names',()=>{
   const variants = new Set()
   for (const [id,editions] of Object.entries(prints)) {
