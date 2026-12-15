@@ -330,7 +330,7 @@ function awards(c) {
   </section>`
 }
 
-function lounge(c, recent, teams, today) {
+function lounge(c, recent, teams, today, live) {
   const {away,home} = matchup(recent,teams)
   const finished = finalGame(recent)
   const canShare = recent.picks.length > 0
@@ -342,12 +342,16 @@ function lounge(c, recent, teams, today) {
     <div class="club-actions">${finished ? action('pass','Pass & play','go','club-primary') : ''}${canShare ? action('share','Share link','share',finished?'':'club-primary') : action('play','Choose squares','go','club-primary')}</div>
     <div data-fallback role="status"></div>
     <p>Links include your nickname and picks. New links compare both sets on a fresh draw on your friend’s device. Completed legacy links replay their original scores.</p>
+    ${live?`<div class="club-actions">${action('friend','Host one friend','go')}</div>
+      <p>Play together on one private board. Each player picks fresh squares. The invitation leaves your saved games on this device.</p>`:''}
     ${c.duel ? `<div class="club-row club-duel">${lbl('Latest challenge · '+c.duel.periods+' periods')}<strong>${esc(c.duel.name)} ${c.duel.host} – ${c.duel.guest} You</strong></div>` : ''}
     </section>
     <section class="club-card club-span"><div class="club-row">
       <div>${lbl('Daily matchup')}<h2>${esc(teams[today.match].away.city)} vs ${esc(teams[today.match].home.city)}</h2>
       <p>Same matchup today. Your device draws its own digits and scores. ${rematch?'Already played. Rematches are for practice.':'Win a quarter for a 40 XP bonus.'}</p></div>
-      ${action('daily',rematch?'Play again':'Play daily','go','club-primary')}</div></section>`
+      <div class="club-actions">${action('daily',rematch?'Play again':'Play daily','go','club-primary')}
+        ${live?action('private','Host Private Daily','go'):''}</div></div>
+      ${live?'<p>Give your group of 2–20 a private draw for today’s matchup. Only players with an invitation can join.</p>':''}</section>`
 }
 
 // A score can arrive while a player is editing a nickname or about to use
@@ -394,7 +398,7 @@ function refreshCards(root, html) {
   }
 }
 
-export function mountClub(root,{club:c,game,teams,onPlay,onChange,view,extras,onShare}) {
+export function mountClub(root,{club:c,game,teams,onPlay,onChange,view,extras,onShare,roomsEnabled=false,onHost}) {
   const isProfile = view === 'profile'
   refresh(c)
   const controller = new AbortController()
@@ -408,7 +412,7 @@ export function mountClub(root,{club:c,game,teams,onPlay,onChange,view,extras,on
     const html = `<div class="club-root"><div class="club-row club-heading"><h1>${isProfile?'Player profile':'Sports lounge'}</h1>
       <div class="club-streak">${icon('fire')} ${c.last < utc()-1 ? 0 : c.streak} day streak</div></div>
       <div class="club-layout">
-      ${extras?.()||''}${isProfile?profile(c):lounge(c,recent,teams,today)}
+      ${extras?.()||''}${isProfile?profile(c):lounge(c,recent,teams,today,roomsEnabled && !!onHost)}
       ${dailyCard(c)}
       ${isProfile?awards(c)+rivals(c):''}
       ${historyCard(c,teams)}</div><p class="club-note">${clubStore.temporary() ? 'Storage unavailable. Progress lasts for this session only.' : 'Scores and progress stay in this browser.'} Day boundaries use UTC.</p></div>`
@@ -448,6 +452,9 @@ export function mountClub(root,{club:c,game,teams,onPlay,onChange,view,extras,on
     const [task,key] = btn.dataset.club.split('-')
     const g = key === undefined ? recent : displayed.get(key)
     if (!g) return
+    if (roomsEnabled && task === 'private') return onHost?.({kind:'daily',match:dailyMatch().match,fixture:''})
+    if (roomsEnabled && task === 'friend')
+      return onHost?.({kind:'friend',match:g.match,fixture:validFixture(g)?g.fixture:''})
     if (task === 'play') return onPlay(g.seed,g.match,null,g)
     if (task === 'daily') { const daily = dailyMatch(); return onPlay(daily.seed,daily.match,null,daily) }
     if (task === 'pass' || task === 'replay') {

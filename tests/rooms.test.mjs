@@ -22,6 +22,158 @@ async function openRoom(extra) {
   return {store, now, room, host, guest, join, act};
 }
 
+// Hold one compare-and-set after the service has read the old room. Further
+// requests run normally, including writes from the same seat in another tab.
+function delayWrite(store) {
+  const save = store.setJSON.bind(store);
+  let resume, started;
+  const waiting = new Promise(resolve=>{started=resolve});
+  const gate = new Promise(resolve=>{resume=resolve});
+  store.setJSON = async (...args)=>{
+    store.setJSON = save;
+    started();
+    await gate;
+    return save(...args);
+  };
+  return {waiting,resume};
+}
+
+test('a delayed duplicate join cannot reinstate a guest after leaving a two-seat room',async()=>{
+  const {store,room,host,guest,join,act} = await openRoom({calls:true,seats:2});
+  const gate = delayWrite(store);
+  const delayed = join({acceptCalls:true});
+  await gate.waiting;
+  await join({acceptCalls:true});
+  await guest('leave');
+  assert.equal((await host('read')).count,1);
+  gate.resume();
+  await assert.rejects(delayed,e=>e.status===403);
+  const after = await host('read');
+  assert.equal(after.count,1);
+  assert.equal(after.openSeats,1);
+  assert.ok(!JSON.stringify(after).includes('Robin'));
+  await assert.rejects(join({acceptCalls:true}),e=>e.status===403);
+  const newSeat = await act('3'.repeat(64),'join',{name:'Robin',invite:room.invite,acceptCalls:true});
+  assert.equal(newSeat.me,1);
+  assert.equal(newSeat.count,2);
+});
+
+test('legacy requests cannot overwrite a newer ready cycle with the same selection during a retry',async()=>{
+  for (const ready of [false,true]) {
+    const {store,host,guest,join} = await openRoom();
+    await join();
+    await guest('pick',{picks:[3],ready});
+    const gate = delayWrite(store);
+    const delayed = ready ? guest('unready',{expectedPicks:[3]}) :
+      guest('pick',{picks:[5],expectedPicks:[3]});
+    await gate.waiting;
+    if (ready) await guest('unready',{expectedPicks:[3]});
+    await guest('pick',{picks:[3],ready:true,expectedPicks:[3]});
+    if (!ready) await guest('unready',{expectedPicks:[3]});
+    gate.resume();
+    await assert.rejects(delayed,e=>e.status===409 && /another tab/.test(e.message));
+    const seat = (await host('read')).players[1];
+    assert.equal(seat.ready,ready);
+    assert.deepEqual(seat.picks,[3]);
+  }
+});
+
+test('delayed lock cannot accept a replacement guest before the host reviews the new roster',async()=>{
+  const {store,room,host,guest,join,act} = await openRoom({seats:2});
+  await join();
+  await host('pick',{picks:[8],ready:true});
+  await guest('pick',{picks:[2],ready:true});
+  const gate = delayWrite(store);
+  const delayed = host('lock');
+  await gate.waiting;
+  await guest('leave');
+  const replacement = (action,data)=>act('3'.repeat(64),action,data);
+  await replacement('join',{invite:room.invite,name:'Ridge'});
+  await replacement('pick',{picks:[2],ready:true});
+  gate.resume();
+  await assert.rejects(delayed,e=>e.status===409 && /review/i.test(e.message));
+  const latest = await host('read');
+  assert.equal(latest.locked,false);
+  assert.equal(latest.players[1].name,'Ridge');
+  assert.equal((await host('lock')).locked,true);
+});
+
+test('departed seat digests are private, scoped to this invitation and bounded without disabling new joins',async()=>{
+  const {room,host,act} = await openRoom({seats:2});
+  const first = 'a'.padStart(64,'0');
+  const join = (secret,invite=room.invite)=>act(secret,'join',{name:'Guest',invite});
+  const fresh = await openRoom({seats:2});
+  const preview = await host('peek',{invite:room.invite});
+  for (const key of ['pickRevision','lineupRevision','retired']) assert.ok(!(key in preview));
+  for (let i=0;i<=64;i++) {
+    const secret = (10+i).toString(16).padStart(64,'0');
+    const joined = await join(secret);
+    assert.equal(joined.pickRevision,0);
+    assert.ok(!('lineupRevision' in joined));
+    assert.ok(!('retired' in joined));
+    assert.ok(joined.players.every(p=>!('pickRevision' in p)));
+    await act(secret,'leave');
+    const current = await host('read');
+    assert.ok(!('retired' in current));
+    assert.equal(current.expires,room.expires);
+    assert.equal(current.openSeats,1);
+    if (i<64) assert.equal(current.invite,room.invite);
+    if (i===63) {
+      await assert.rejects(join(first),e=>e.status===403);
+      const separate = await fresh.act(first,'join',{name:'Guest',invite:fresh.room.invite});
+      assert.equal(separate.count,2);
+    }
+  }
+  const renewed = await host('read');
+  assert.notEqual(renewed.invite,room.invite);
+  assert.ok(renewed.events.some(e=>e.event.includes('link renewed')));
+  await assert.rejects(join(first),/invalid/);
+  assert.equal((await join('c'.repeat(64),renewed.invite)).count,2);
+});
+
+test('an explicit stale seat revision cannot reapply an old edit even when the same squares return', async()=>{
+  const {host,guest,join} = await openRoom();
+  const first = await join();
+  const picking = await guest('pick',{picks:[3],expectedPicks:[],expectedPickRevision:first.pickRevision});
+  const ready = await guest('pick',{picks:[3],expectedPickRevision:picking.pickRevision,ready:true});
+  const editing = await guest('unready',{expectedPicks:[3],expectedPickRevision:ready.pickRevision});
+  for (const bad of [picking.pickRevision,null,-1,'3']) {
+    await assert.rejects(guest('pick',{picks:[5],expectedPicks:[3],expectedPickRevision:bad}),
+      e=>e.status===409 && /another tab/.test(e.message));
+  }
+  await host('pick',{picks:[4],ready:true});
+  const renewed = await guest('pick',{picks:[3],expectedPicks:[3],expectedPickRevision:editing.pickRevision,ready:true});
+  await assert.rejects(guest('unready',{expectedPicks:[3],expectedPickRevision:ready.pickRevision}),/another tab/);
+  const last = await guest('read');
+  assert.equal(last.pickRevision,renewed.pickRevision);
+  assert.equal(last.players[1].ready,true);
+});
+
+test('confirmation tracks the actual lineup but permits concurrent cheers and notices',async()=>{
+  const {store,host,guest,join} = await openRoom({seats:2});
+  await join();
+  await guest('pick',{picks:[3],ready:true});
+  const initial = await host('pick',{picks:[2],ready:true});
+  await guest('unready');
+  await guest('pick',{picks:[3],ready:true});
+  await assert.rejects(host('lock',{expectedLineupRevision:initial.lineupRevision}),
+    e=>e.status===409 && /review/i.test(e.message));
+  const reviewed = await host('read');
+  assert.notEqual(reviewed.lineupRevision,initial.lineupRevision);
+  await host('announce',{value:'Kickoff soon'});
+  const gate = delayWrite(store);
+  const delayed = host('lock',{expectedLineupRevision:reviewed.lineupRevision});
+  await gate.waiting;
+  await guest('cheer',{value:'Great pick!'});
+  gate.resume();
+  const locked = await delayed;
+  assert.equal(locked.locked,true);
+  assert.equal(locked.players[1].cheer,'Great pick!');
+  assert.ok(!('lineupRevision' in locked) && !('pickRevision' in locked));
+  await assert.rejects(guest('unready'),e=>e.status===409);
+  assert.equal((await guest('read')).me,1);
+});
+
 test('roster privacy, invitation renewal, separate seat permissions and encrypted storage', async () => {
   const {store, room, host, guest, join} = await openRoom();
   const {id, invite, key} = room;

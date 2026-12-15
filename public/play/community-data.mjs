@@ -3,6 +3,7 @@ import {
 } from './room-options.mjs'
 import { estimate, groupBonus, terms, tiers } from './pool.mjs'
 import { hostTone } from './community-coach.mjs'
+import { getFixture } from './season-fixtures.mjs'
 
 const base = 'football-squares.community.v1.'
 const roomKey = base + 'seat.'
@@ -10,6 +11,19 @@ const settingsKey = base + 'preferences'
 const session = new Map()
 const integer = (n, max) => Number.isInteger(n) && n >= 0 && n <= max
 const inList = (list, value) => list.includes(value) ? value : list[0]
+
+// Presets are drafts only. Accept a matchup, never a score, seed, set of
+// picks, invite, nickname or other data from an earlier challenge.
+export function roomPreset(preset) {
+  if (!['friend','daily'].includes(preset?.kind) || !integer(preset.match,3)) return null
+  const fixture = typeof preset.fixture==='string' && getFixture(preset.fixture)
+  if (preset.fixture && !fixture) return null
+  const friend = preset.kind==='friend'
+  return {
+    kind:preset.kind, title:friend ? 'Friend Challenge' : 'Private Daily', seats:friend ? 2 : 20,
+    week:fixture?.week || 0, match:fixture ? fixture.match : preset.match, fixture:fixture?.id || '',
+  }
+}
 
 export function parseInvite(hash) {
   if (typeof hash !== 'string' || hash.length !== 182 || !hash.startsWith('#room=')) return null
@@ -112,7 +126,7 @@ export function openSeats(room) {
   if (integer(room.openSeats,20)) return room.openSeats
   const held = room.players?.reduce((n,p) => n + Math.max(1,p.picks.length),0) ??
     Math.max(room.count,room.real || 0)
-  return Math.max(0,Math.min(20-room.count,100-held))
+  return Math.max(0,Math.min((room.seats || 20)-room.count,100-held))
 }
 export function seatCap(room) {
   const cap = personalCap(room)

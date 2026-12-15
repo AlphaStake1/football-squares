@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import { parseInvite, pollDelay, roomSummary } from '../public/play/community.mjs'
 import {
   access, remember, forget, balance, countFinish, fromLink, guestLink, hostStats,
-  maxFill, openSeats, preferences, preview, requestRoom, savePreferences, seatCap,
+  maxFill, openSeats, preferences, preview, requestRoom, savePreferences, seatCap, roomPreset,
 } from '../public/play/community-data.mjs'
+import { fixturesForWeek } from '../public/play/season-fixtures.mjs'
 import { coachRoom, roomStandings } from '../public/play/community-views.mjs'
 import { announcements, roomPath, roomLifetime } from '../public/play/room-options.mjs'
 import { hostStyles, hostTip, playExamples, roomStage } from '../public/play/community-coach.mjs'
@@ -44,12 +45,12 @@ test('guest links contain only the public room locator and guest capabilities in
 })
 
 test('membership and summaries never retain invite, roster, or room service response',()=>{
-  assert.equal(remember(seat,room),true)
+  assert.equal(remember(seat,{...room,calls:true,callState:{mine:'away'}}),true)
   const record = access(seat.id)
   assert.equal(record.digest,room.digest)
   assert.equal(record.secret,seat.secret)
   const saved = [...store.values()].join()
-  for (const bad of [invite, 'Cloud', 'Ridge','players','statement']) assert.ok(!saved.includes(bad))
+  for (const bad of [invite, 'Cloud', 'Ridge','players','statement','calls','callState','away']) assert.ok(!saved.includes(bad))
   const expires = Number(seat.id.slice(0,13)) + roomLifetime
   assert.deepEqual(roomSummary(),[{id:seat.id,title:'Game Night',isHost:true,expires}])
   forget(seat.id)
@@ -62,11 +63,36 @@ test('membership and summaries never retain invite, roster, or room service resp
 
 test('coach context contains teams, score and picks without access material',()=>{
   const pair = {home:{name:'Cloud'},away:{name:'Meadow'}}
-  const data = coachRoom({room:{...room,...seat},teams:[null,pair]})
-  for (const key of ['secret','invite','key']) assert.ok(!(key in data))
+  const data = coachRoom({room:{...room,...seat,callState:{mine:'home'}},teams:[null,pair]})
+  for (const key of ['secret','invite','key','callState']) assert.ok(!(key in data))
   assert.equal(data.game.phase,'final')
   assert.deepEqual(data.game.picks,room.players[0].picks)
   assert.deepEqual(data.match,pair)
+})
+
+test('host presets borrow a matchup only and never inherit picks, calls, seed or other player details',()=>{
+  assert.deepEqual(roomPreset({kind:'daily',match:0,fixture:'',seed:42,picks:[1],calls:true,secret:seat.secret}),{
+    kind:'daily',title:'Private Daily',match:0,week:0,fixture:'',seats:20,
+  })
+  const fixture = fixturesForWeek(3)[0]
+  assert.deepEqual(roomPreset({kind:'friend',match:1,fixture:fixture.id}),{
+    kind:'friend',title:'Friend Challenge',match:fixture.match,week:3,fixture:fixture.id,seats:2,
+  })
+  assert.equal(openSeats({seats:2,count:1,real:3}),1)
+  assert.equal(openSeats({seats:2,count:2,real:3}),0)
+  for (const bad of [null,{}, {kind:'daily',match:'2'},{kind:'friend',match:4},
+    {kind:'friend',match:1,fixture:'unknown'},{kind:'other',match:0}]) assert.equal(roomPreset(bad),null)
+})
+
+test('call rooms take ranks from the server while matching prizes to the original seat',()=>{
+  const standings = [
+    {seat:1,hits:0,correct:2,rank:1,tied:false,wins:[]},
+    {seat:0,hits:0,correct:1,rank:2,tied:false,wins:[]},
+  ]
+  const r = {...room,calls:true,callState:{standings}}
+  assert.deepEqual(roomStandings(r),[{...standings[0],prize:4000},{...standings[1],prize:6500}])
+  assert.ok(roomStandings({...r,turn:3}).every(row=>row.prize===null))
+  assert.ok(!standings.some(row=>Object.hasOwn(row,'prize')))
 })
 
 test('room and local wallet balances remain distinct at all caps',()=>{
