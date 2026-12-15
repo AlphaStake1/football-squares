@@ -1,5 +1,5 @@
-// Free-play simulation. A challenge's seed and matchup determine the whole game.
-// Keep independent streams so selecting a square can never alter a score or draw.
+// Legacy simulations and challenge links replay from their seed and matchup.
+// In version 3, seed identifies the board. Only completed draws are recorded.
 // A quick challenge keeps its original three picks. Scheduled and hosted
 // five- or ten-square boards opt in at creation so old challenge links replay exactly.
 export function pickLimit(game) { return game?.limit === 10 ? 10 : game?.limit === 5 ? 5 : 3; }
@@ -19,6 +19,33 @@ function randomFor({ seed, match }, stream) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+const isDraw = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+function entropy() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
+}
+
+// Expand one independent Web Crypto value with a small, reproducible sfc32
+// stream. Its four words are local to this operation. No generator state,
+// public board ID or previous draw supplies randomness for the next quarter.
+function streamFor(value, domain) {
+  if (!isDraw(value)) throw new TypeError('Expected a 128-bit lowercase hex draw.');
+  let a = parseInt(value.slice(0, 8), 16) | 0;
+  let b = parseInt(value.slice(8, 16), 16) | 0;
+  let c = parseInt(value.slice(16, 24), 16) | 0;
+  let d = parseInt(value.slice(24), 16) ^ Math.imul(domain, 0x9e3779b9);
+  function next() {
+    const result = (a + b + d) | 0;
+    d = (d + 1) | 0;
+    a = b ^ (b >>> 9);
+    b = (c + (c << 3)) | 0;
+    c = (((c << 21) | (c >>> 11)) + result) | 0;
+    return (result >>> 0) / 4294967296;
+  }
+  for (let n = 0; n < 16; n++) next();
+  return next;
 }
 
 function shuffle(size, random) {
@@ -43,6 +70,10 @@ export function createGame(seed, match = 0, limit = 3) {
   };
 }
 
+export function createFreshGame(seed, match = 0, limit = 3) {
+  return { ...createGame(seed, match, limit), version: 3, draw: [] };
+}
+
 const isSquare = index => Number.isInteger(index) && index >= 0 && index < 100;
 
 export function toggle(game, index) {
@@ -57,11 +88,31 @@ export function toggle(game, index) {
 
 export function quickPick(game) {
   if (game.phase !== 'picking' || game.picks.length >= pickLimit(game)) return game;
-  const pool = shuffle(100, randomFor(game, 1)).filter(i => !game.picks.includes(i));
+  const random = game.version === 3 ? streamFor(entropy(), 1) : randomFor(game, 1);
+  const pool = shuffle(100, random).filter(i => !game.picks.includes(i));
   return { ...game, picks: [...game.picks, ...pool.slice(0, pickLimit(game) - game.picks.length)] };
 }
 
+function canDraw(game) {
+  return game.version === 3 && game.phase === 'picking' && game.draw.length === 0 &&
+    game.picks.length > 0 && game.picks.length <= pickLimit(game) &&
+    game.picks.every(isSquare) && new Set(game.picks).size === game.picks.length;
+}
+
+// Pure draw transitions are shared with the room service and replay checks.
+// Entropy belongs only in lock/advance, after a transition is accepted.
+export function lockWithDraw(game, value) {
+  if (!canDraw(game)) return game;
+  return {
+    ...game, draw: [value],
+    homeDigits: shuffle(10, streamFor(value, 2)),
+    awayDigits: shuffle(10, streamFor(value, 3)),
+    phase: 'playing',
+  };
+}
+
 export function lock(game) {
+  if (game.version === 3) return canDraw(game) ? lockWithDraw(game, entropy()) : game;
   if (game.phase !== 'picking' || !game.picks.length || game.picks.length > pickLimit(game)) {
     return game;
   }
@@ -81,11 +132,10 @@ const touchdownCalls = [
   'punches it in from the one',
 ];
 
-function simulateQuarter(game) {
+function simulateQuarter(game, random) {
   const previous = game.quarters.at(-1);
   const scores = { home: previous?.home ?? 0, away: previous?.away ?? 0 };
   const period = game.quarters.length + 1;
-  const random = randomFor(game, 10 + period);
   const { touchdown, fieldGoal } = MATCHUPS[game.match];
   const side = team => team === 'home' ? 'Home' : 'Away';
   const yards = () => 20 + Math.floor(random() * 38);
@@ -147,9 +197,8 @@ function simulateQuarter(game) {
   };
 }
 
-export function advance(game) {
-  if (game.phase !== 'playing' || game.quarters.length >= 4) return game;
-  const result = simulateQuarter(game);
+function playQuarter(game, random) {
+  const result = simulateQuarter(game, random);
   const column = game.homeDigits.indexOf(result.home % 10);
   const row = game.awayDigits.indexOf(result.away % 10);
   const index = row * 10 + column;
@@ -157,9 +206,48 @@ export function advance(game) {
   return { ...game, quarters, phase: quarters.length === 4 ? 'final' : 'playing' };
 }
 
+function canAdvance(game) {
+  return game.version === 3 && game.phase === 'playing' && game.quarters.length < 4 &&
+    game.draw.length === game.quarters.length + 1;
+}
+export function advanceWithDraw(game, value) {
+  if (!canAdvance(game)) return game;
+  const random = streamFor(value, 11 + game.quarters.length);
+  return playQuarter({ ...game, draw: [...game.draw, value] }, random);
+}
+
+export function advance(game) {
+  if (game.version === 3) return canAdvance(game) ? advanceWithDraw(game, entropy()) : game;
+  if (game.phase !== 'playing' || game.quarters.length >= 4) return game;
+  return playQuarter(game, randomFor(game, 11 + game.quarters.length));
+}
+
 const sameArray = (given, expected) =>
   Array.isArray(given) && given.length === expected.length &&
   expected.every((value, i) => given[i] === value);
+
+// Follow only the freshly generated structure. Never trust stored captions,
+// scores, flags, extra future values or missing regulation results.
+function exactReplay(given, expected) {
+  if (!expected || typeof expected !== 'object') return given === expected;
+  if (!given || typeof given !== 'object' || Array.isArray(given) !== Array.isArray(expected) ||
+      (Array.isArray(expected) && given.length !== expected.length)) return false;
+  const keys = Object.keys(expected);
+  return keys.length === Object.keys(given).length &&
+    keys.every(key => Object.hasOwn(given, key) && exactReplay(given[key], expected[key]));
+}
+
+function restoreFresh(obj) {
+  const count = obj.phase === 'picking' ? 0 : 1 + obj.quarters.length;
+  if (!Array.isArray(obj.draw) || obj.draw.length !== count || !Array.from(obj.draw).every(isDraw) ||
+      !obj.picks.every(isSquare) || new Set(obj.picks).size !== obj.picks.length) return null;
+  let game = createFreshGame(obj.seed, obj.match, obj.limit);
+  if (obj.limit === 3) game.limit = 3;
+  for (const index of obj.picks) game = toggle(game, index);
+  if (count) game = lockWithDraw(game, obj.draw[0]);
+  for (let i = 1; i < count; i++) game = advanceWithDraw(game, obj.draw[i]);
+  return exactReplay(obj, game) ? game : null;
+}
 
 // Treat storage as untrusted. Replay the game instead of accepting stored
 // outcomes, labels or grid axes, and discard any unrecognized properties.
@@ -169,6 +257,8 @@ export function restoreGame(obj) {
       !Number.isInteger(obj.match) || obj.match < 0 || obj.match >= MATCHUPS.length ||
       !Array.isArray(obj.picks) || obj.picks.length > pickLimit(obj) ||
       !Array.isArray(obj.quarters) || obj.quarters.length > 4) return null;
+  if ('version' in obj) return obj.version === 3 ? restoreFresh(obj) : null;
+  if ('draw' in obj) return null;
 
   let game = createGame(obj.seed, obj.match, pickLimit(obj));
   for (const index of obj.picks) {
