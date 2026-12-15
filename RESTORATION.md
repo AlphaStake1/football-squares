@@ -2,6 +2,8 @@
 
 This guide maps the 32 areas identified in the earlier release comparison to the current game. The public review build is a free simulation. The local media library and operator console are excluded from both public hosting targets.
 
+Legal review is required before any wider release. See the [open playtest decisions](PLAYTEST-REVIEW.md) for operator, contact, age, data handling and dispute questions.
+
 ## Art and identity
 
 | Original area | Where to try it | Current behavior |
