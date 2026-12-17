@@ -26,7 +26,7 @@ export function lessonStep(step=0) {
     tiles+=badge(sample.awayDigits[y],'away','Away');
     for(let x=1;x<=4;x++){
       const i=y*10+x, [h,a]=digit(i);
-      tiles+=`<button type="button" data-sample="${i}" aria-label="Square ${i+1}, home ${h}, away ${a}">${i+1}</button>`;
+      tiles+=`<button type="button" data-sample="${i}" aria-label="Square ${i+1}, home ${h}, away ${a}"><span class="square-number" aria-hidden="true">${i+1}</span></button>`;
     }
   }
   return {target,home,away,digit,html:`<section class="lesson">

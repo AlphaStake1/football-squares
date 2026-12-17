@@ -63,8 +63,8 @@
 .lesson-score strong{font-size:14px}
 .lesson-score em{font-style:normal;color:var(--gold)}
 .mini-grid{display:grid;grid-template-columns:repeat(5,1fr);margin:14px auto;gap:5px;max-width:282px}
-.mini-grid :is(span,button){display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;height:42px}
-.mini-grid span:first-child{border:0}
+.mini-grid>:is(span,button){display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;height:42px}
+.mini-grid>span:first-child{border:0}
 .mini-grid .edge{background:#e7e1fa;color:#4a3799;font-weight:700}
 .mini-grid .away{background:#ffe0cf;color:#a3311c}
 .mini-grid .hot{background:var(--violet);color:var(--paper)}
@@ -112,7 +112,7 @@
   #modal:has(.lesson)>.row:first-child{margin-bottom:5px}
   #modal .lesson p{font-size:14px;line-height:1.3;margin:7px 0}
   .lesson .mini-grid{max-width:227px;margin-block:7px;gap:4px}
-  .lesson .mini-grid :is(span,button){height:34px}
+  .lesson .mini-grid>:is(span,button){height:34px}
   .lesson .guide-actions{margin-block:6px 0}
   .lesson-score{padding:5px 10px}
   .lesson .textbutton{font-size:14px}

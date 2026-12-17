@@ -374,7 +374,12 @@ def drill_and_duel(page, base):
     for step, (square, green) in enumerate(((43,90),(34,60),(52,30),(65,20))):
         expect(page.locator(".lesson")).to_contain_text(f"{step+1} of 4")
         expect(page.locator("[data-continue]")).to_be_disabled()
-        page.locator('[data-sample="31"]').click()
+        sample = page.locator('[data-sample="31"]')
+        page.mouse.move(2, 2)
+        expect(sample.locator(".square-number")).to_have_css("opacity", "0")
+        sample.hover()
+        expect(sample.locator(".square-number")).to_have_css("opacity", "0.5")
+        sample.click()
         expect(page.locator(".lesson .miss")).to_have_count(1)
         page.locator("[data-hint]").click()
         expect(page.locator(".mini-grid .hot")).to_have_count(2)

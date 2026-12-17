@@ -131,7 +131,15 @@ main.wrap{padding-block:22px;min-height:60vh;outline:none}
 .tile[data-seat],.tile.picked{background:var(--seat,var(--violet));color:white;border-color:var(--ink);box-shadow:0 2px var(--ink)}
 .tile.marked,.tile.unclaimed{overflow:hidden}
 .tile.marked>span:first-child,.tile.unclaimed img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.tile.marked>span:last-child,.tile.unclaimed>span:last-child{background:#211f3be0;color:white;font-size:12px;line-height:1;border-top-left-radius:5px;font-weight:700;position:absolute;bottom:0;right:0;padding:2px 4px}
+/* The button names the square for assistive technology. Only the hovered
+   number is painted, so a touch selection never leaves a label on the art. */
+.square-number{pointer-events:none;user-select:none;opacity:0;color:#596174;font:500 14px/1 Barlow,sans-serif;font-variant-numeric:tabular-nums}
+.tile:is(.picked,[data-seat]):not(.winner)>.square-number{color:#f3f4f6}
+.tile:is(.marked,.unclaimed)>.square-number{position:absolute;bottom:2px;right:3px;z-index:1;font-size:12px;font-weight:700;color:white;
+  text-shadow:0 0 1px #15172c,0 0 2px #15172c,0 0 2px #15172c,0 0 3px #15172c,0 0 4px #15172c}
+@media (hover:hover) and (pointer:fine){
+  :is(.tile,[data-sample]):hover>.square-number{opacity:.5}
+}
 .tile.unclaimed{box-shadow:0 0 0 2px var(--rust)}
 .tile[data-seat]:after{content:attr(data-seat);position:absolute;top:0;left:0;font:bold 10px/1 Barlow,sans-serif;padding:2px;background:var(--seat);border-radius:4px;color:white}
 .tile.past:not(.winner):before{content:'';position:absolute;bottom:2px;left:50%;width:10px;height:3px;transform:translateX(-50%);border-radius:4px;background:#e79a17;z-index:1}
@@ -312,7 +320,7 @@ dialog::backdrop{background:#15173193;backdrop-filter:blur(3px)}
   .ticket-actions .row .secondary{font-size:14px;padding-inline:7px}
   .ticket-actions .row .secondary svg{display:none}
   .ticket-actions .primary svg{width:15px}
-  .tile.marked>span:last-child,.tile.unclaimed>span:last-child{font-size:10px;padding:2px}
+  .tile:is(.marked,.unclaimed)>.square-number{font-size:10px;right:2px}
   .tiles{gap:3px}.tile{font-size:14px}
   .field{padding:8px 10px 10px}.field h1{font-size:24px}
   .fieldhead .textbutton{font-size:13px}.matrix{gap:3px;grid-template-columns:13px minmax(0,1fr)}

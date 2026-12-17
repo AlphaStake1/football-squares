@@ -25,7 +25,7 @@ const plays = {
   picks: ['First picks','Pick your squares',[
     'Call the first play. Everyone needs a square. Quick pick can help a rookie get started.',
     'Check for empty seats in the roster. Every player needs at least one pick before marking Ready.',
-    'Check in with anyone still choosing. Show them the square numbers and the Quick pick button.',
+    'Check in with anyone still choosing. Show them where to check their picks and how to use Quick pick.',
     'Let’s fill that board! One square gets each teammate in the game.',
     'Give everyone time to choose. One square is enough to join the draw.',
   ]],

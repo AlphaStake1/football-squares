@@ -101,8 +101,8 @@ export function grid({game, home, away, players = [], me=0, cursor=0, focus=null
     cells+=`<button type="button" class="tile${picked?' picked':''}${winner?' winner':''}${x===col||y===row?' line':''}${result?' past':''}${empty?' unclaimed':''}${mark?' marked':''}"
       ${person?`style="--seat:${seatColors[seat%4]}" data-seat="${seat+1}"`:''}
       ${room?`data-room-square="${i}"`:`data-action="pick" data-id="${i}"`}
-      aria-label="${text}" title="${text}" aria-pressed="${picked}" tabindex="${cursor===i?0:-1}">
-      ${mark}${versus?'<i class="opponent-pin" aria-hidden="true"></i>':''}${empty?'<img src="media/home-helmet-2.svg" alt="">':''}<span>${label(i)}</span></button>`;
+      aria-label="${text}" aria-pressed="${picked}" tabindex="${cursor===i?0:-1}">
+      ${mark}${versus?'<i class="opponent-pin" aria-hidden="true"></i>':''}${empty?'<img src="media/home-helmet-2.svg" alt="">':''}<span class="square-number" aria-hidden="true">${label(i)}</span></button>`;
   }
   return `<section class="surface field${largeTiles?' large-grid':''}">
     <div class="row fieldhead"><h1>${locked?'Game board':'Pick your squares'}</h1>

@@ -148,7 +148,7 @@ function help(){
   const cap=r?.pickLimit??(r?Math.min(r.cap||5,r.players?.[r.me]?.vip?10:5):s.party?3:pickLimit(s.game));
   const pick=r?'Choose at least one square and tap Ready. Every guest needs one open spot.':
     s.party?'The first player chooses, then passes this device. Each seat needs a different square.':
-      'Tap an open number or use Quick pick. Tap again to release it. Arrow keys move, Space selects.';
+      'Tap an open square or use Quick pick. Tap again to release it. Arrow keys move, Space selects.';
   const lock=r?(r.calls?'After lock, seal a call or pass before each quarter. The host plays when everyone has answered. Correct calls break ties on direct hits.':'The host locks the board when everyone is ready and plays each quarter.'):
     s.config.tier?'Review the entry in practice credits. Confirm to lock your picks and show the digits.':
     s.party?'The draw starts when the last player locks in.':'Lock in to reveal the shuffled digits.';
@@ -157,7 +157,7 @@ function help(){
       s.duel?'Each of you gets three picks. Direct hits decide the game. Predict at least one quarter to let correct calls break a tie.':
         'Predict which team adds more points in the next quarter for 10 XP. A fresh board earns 25 XP. Each direct hit adds 40 XP.';
   show('How to play',`<ol class="guide">
-    <li><strong>Pick up to ${cap} ${cap===1?'square':'squares'}</strong>${pick}
+    <li><strong>Pick up to ${cap} ${cap===1?'square':'squares'}</strong>${pick} Hover to see a square’s number. On touchscreens, selected numbers appear in your picks.
     ${!r && (canChooseQuick(s) || s.game.quickFive)?'Quick Five allows up to five picks and gives both teams a stronger scoring chance late in Q2 and Q4. The digit shuffle stays the same.':''}</li>
     <li><strong>Lock in</strong>${lock} Home digits run across the top, away digits down the left.</li>
     <li><strong>Read the last digits</strong>At 17–13, find home 7 and away 3. Their intersection wins. A tie in Q4 gives regulation and overtime a winner each.</li>

@@ -149,7 +149,7 @@ export function draftIssue(value,type) {
 }
 
 const faq = [
-  ['My first square','Choose an open number, then lock in to reveal the digits. Home runs across the top and away down the left. The final digit of each team’s total identifies the direct square for each period.','coach101','Try 17–13','rules','Read the rules'],
+  ['My first square','Tap an open square, check its number in your picks, then lock in to reveal the digits. Home runs across the top and away down the left. The final digit of each team’s total identifies the direct square for each period.','coach101','Try 17–13','rules','Read the rules'],
   ['A score or award looks off','Check the game log and the selected period. A direct hit can earn practice credits on a credit board. Other patterns earn Green. Read the wallet entry and compare it with the board result.','patch','Check my replay','verify','Verify draw'],
   ['I want to play with friends','Use Game night to take turns on one device. A shared challenge lets friends play a copy. If invite rooms are available, send invitations privately.','phil','Help me host','lounge','Visit the lounge'],
   ['I can’t find my marker or progress','Check the original browser profile first. Browser data may disappear if you clear storage or close a private session. Keep personal originals separately.','reviva','How is my data saved?','locker','Open locker'],
