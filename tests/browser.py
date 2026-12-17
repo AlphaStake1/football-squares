@@ -70,6 +70,20 @@ def picking(page, url):
     page.goto(url)
     tiles = page.locator(".tile")
     expect(tiles).to_have_count(100)
+    numbers = tiles.locator(".tile-number")
+    expect(numbers).to_have_count(100)
+    expect(numbers.first).to_have_text("01")
+    expect(numbers.last).to_have_text("100")
+    assert numbers.evaluate_all("items => items.every(el => getComputedStyle(el).opacity === '0')")
+    if page.evaluate("matchMedia('(hover:hover)').matches"):
+        tiles.first.hover()
+        expect(numbers.first).to_have_css("opacity", "0.42")
+        expect(numbers.last).to_have_css("opacity", "0")
+        tiles.last.hover()
+        expect(numbers.first).to_have_css("opacity", "0")
+        expect(numbers.last).to_have_css("opacity", "0.42")
+        page.locator(".matchmenu").hover()
+        expect(numbers.last).to_have_css("opacity", "0")
     layout(page, "board")
     expect(page.locator('[data-action="lock"]')).to_be_disabled()
     page.locator(".fieldhead [data-action=help]").click()
@@ -279,11 +293,29 @@ def run(browser, url, width):
         context.close()
 
 
+def touch_watermark(browser, url):
+    context = browser.new_context(viewport={"width": 390, "height": 844},
+                                  is_mobile=True, has_touch=True, service_workers="block")
+    try:
+        page = context.new_page()
+        page.goto(url)
+        assert not page.evaluate("matchMedia('(hover:hover)').matches")
+        tile = page.locator(".tile").first
+        tile.tap()
+        expect(tile).to_have_attribute("aria-pressed", "true")
+        expect(tile.locator(".tile-number")).to_have_css("opacity", "0")
+        expect(page.get_by_role("button", name="Remove square 1", exact=True)).to_contain_text("01")
+    finally:
+        context.close()
+
+
 if __name__ == "__main__":
     with server() as url, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)
         try:
             for width in (1280, 360):
                 run(browser, url, width)
+            touch_watermark(browser, url)
+            print("PASS touch picking without a sticky square number")
         finally:
             browser.close()
