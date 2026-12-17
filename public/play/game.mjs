@@ -79,7 +79,7 @@ function show(title,body){
 }
 function help(){
   show('How to play',`<ol class="guide">
-  <li><strong>Choose up to three squares</strong>Tap a square again to remove it. Quick pick fills any open slots. The numbers on the tiles identify your picks.</li>
+  <li><strong>Choose up to three squares</strong>Tap a square again to remove it. Quick pick fills any open slots. Hover over a square to see its number, or check the picks panel after selecting it.</li>
   <li><strong>Lock in to reveal the digits</strong>The home team runs across the top. The away team runs down the left. Each axis gets a shuffled set of digits from 0 to 9.</li>
   <li><strong>Follow four simulated quarters</strong>Use the last digit of each team's total. A 17–13 score means home column 7 and away row 3. Their intersection wins that quarter. Ties at full time include overtime.</li>
   <li><strong>Call a quarter</strong>In solo play, predict which side will score more points in the next quarter alone. Earn an extra 10 XP for each correct call at full time.</li>
@@ -193,7 +193,7 @@ function grid(){
     const desc=locked?`, home ${game.homeDigits[x]}, away ${game.awayDigits[y]}`:''
     cells+=`<button class="tile${picked?' picked':''}${winner?' winner':''}${x===col||y===row?' line':''}${result?' past':''}"
       ${seat>=0?`style="--seat:${seats[seat]}" data-seat="${seat+1}"`:''}
-      data-action="pick" data-id="${i}" aria-label="Square ${i+1}${seat>=0?', '+party.players[seat].name:''}${desc}${result?', won '+result:''}" aria-pressed="${picked}" tabindex="${cursor===i?0:-1}">${label(i)}</button>`
+      data-action="pick" data-id="${i}" aria-label="Square ${i+1}${seat>=0?', '+party.players[seat].name:''}${desc}${result?', won '+result:''}" aria-pressed="${picked}" tabindex="${cursor===i?0:-1}"><span class="tile-number" aria-hidden="true">${label(i)}</span></button>`
   }
   return `<section class="surface field" style="--home:${home.color};--away:${away.color}">
     <div class="row fieldhead"><h1>${locked?'Game board':'Pick your squares'}</h1><button class="textbutton" data-action="help">${icon('help',16)} How to play</button></div>
