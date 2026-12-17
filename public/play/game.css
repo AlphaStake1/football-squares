@@ -70,6 +70,9 @@ nav [aria-current=page]:after{position:absolute;content:"";height:3px;bottom:0;b
 .axis.y{color:var(--away);height:auto}
 .axis.corner{color:var(--muted)}
 .tile{position:relative;background:#1e3049;color:#c0d1e6;font-size:16px;height:clamp(34px,3.3vw,44px);border:1px solid #2d415e;font-variant-numeric:tabular-nums}
+.tile-number{opacity:0;pointer-events:none;color:#d3d7de;font-weight:400}
+.tile:is(.picked,.winner,[data-seat]) .tile-number{color:#152034}
+@media(hover:hover){.tile:hover .tile-number{opacity:.42}}
 .tile.line{background:#2b4665;color:white}
 .tile.past:before{content:"";height:5px;width:5px;background:#ffcc65;position:absolute;right:3px;top:3px;border-radius:100%}
 .tile.picked,.slot:not(.empty){background:var(--lime);border-color:var(--lime);color:#11241c}
