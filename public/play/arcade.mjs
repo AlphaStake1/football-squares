@@ -1,4 +1,6 @@
-// All scores stay on the device. The game physics use yards and degrees.
+import { playSnap } from './arcade-snap.mjs'
+
+// The game physics use yards and degrees.
 const rounds = [
   { yards: 25, wind: 0 }, { yards: 32, wind: 5 }, { yards: 39, wind: -8 },
   { yards: 47, wind: 11 }, { yards: 54, wind: -14 }
@@ -30,6 +32,7 @@ export function readRoute(state, key) {
 const directions = ['Left', 'Up', 'Down', 'Right']
 const icons = {
   kick: '<path d="M4 3v10h16V3M12 13v8M8 21h8"/>',
+  snap: '<path d="M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM9 3v18m6-18v18M3 9h18M3 15h18"/>',
   rush: '<circle cx="5" cy="17" r="3"/><path d="M8 17h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h11m-3-3 3 3-3 3"/>',
   retry: '<path d="M3 12a9 9 0 1 1 2 6M3 5v7h7"/>',
   dir: '<path d="M4 12h16M13 5l7 7-7 7"/>'
@@ -38,7 +41,7 @@ function icon(name, rotation = 0) {
   return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><g transform="rotate(${rotation} 12 12)">${icons[name]}</g></svg>`
 }
 
-// Paint an original night stadium once per attempt. Only the ball and aim path move.
+// One painted sunset stadium per kick. The foreground ball and aim path move.
 function stadium(canvas, yards) {
   const g = canvas.getContext('2d')
   const gradient = (from, to, a, b) => {
@@ -63,43 +66,53 @@ function stadium(canvas, yards) {
     seed = seed * 16807 % 2147483647
     return seed / 2147483647
   }
-  box(0, 0, 880, 200, gradient(0,160,'#0b1935','#3865a1'))
-  for (let i=0;i<220;i++) box(random()*880, random()*125, 1.5, 1.5, '#ffffff86')
+  box(0, 0, 880, 200, gradient(0,160,'#332958','#dd7760'))
+  for (let i=0;i<150;i++) box(random()*880, random()*95, 1.5, 1.5, '#fff8da83')
+  const sun = g.createRadialGradient(602,85,8,602,85,147)
+  sun.addColorStop(0,'#fff1bd')
+  sun.addColorStop(.3,'#ffba6e92')
+  sun.addColorStop(1,'#ffba6e00')
+  box(450,0,350,200,sun)
+  g.beginPath()
+  g.arc(602,85,35,0,Math.PI*2)
+  g.fillStyle='#ffe5a9'
+  g.fill()
+  for(let i=0;i<10;i++) box(80+random()*660,15+random()*70,20+random()*88,1+random()*2,'#ffc59442')
   for (let x=0; x<880;) {
     const w = 8 + random()*30
     const y = 70 + random()*60
-    box(x,y,w,120,'#142849')
+    box(x,y,w,120,'#2a2547')
     for (let j=0;j<8;j++) box(x+random()*w,y+random()*40,2,2,'#ffdea49c')
     x += w
   }
   for (const x of [133,747]) {
-    box(x-5,58,10,110,'#14233a')
-    box(x-54,29,108,35,'#192a43')
+    box(x-5,58,10,110,'#2d2a4a')
+    box(x-54,29,108,35,'#202442')
     const bloom = g.createRadialGradient(x,46,10,x,46,135)
-    bloom.addColorStop(0,'#d9f9ffb5')
-    bloom.addColorStop(1,'#65cbff00')
+    bloom.addColorStop(0,'#fff7d7ae')
+    bloom.addColorStop(1,'#ffd49500')
     box(x-135,-90,270,270,bloom)
-    g.shadowColor = '#e2ffff'
+    g.shadowColor = '#ffeec8'
     g.shadowBlur = 15
     for(let i=0;i<10;i++) for(let j=0;j<3;j++) box(x-49+i*10,33+j*10,8,7,'#fff')
     g.shadowBlur = 0
-    poly([[x-51,60],[x+51,60],[x+290,320],[x-144,320]],'#bfefff15')
+    poly([[x-51,60],[x+51,60],[x+290,320],[x-144,320]],'#fff4d91c')
   }
   for(let x=0;x<880;x++) {
     const y = 137 - 78*Math.pow((x-440)/440,2)
-    box(x,y,1,180,'#0f203b')
+    box(x,y,1,180,'#23223f')
     for (let i=0;i<32;i++) {
-      const dot = ['#90ccff','#a5afce','#536993','#edf6ff','#cabd8d','#7398bc'][Math.floor(random()*6)]
+      const dot = ['#eab892','#db7664','#635aa9','#faf0d9','#d6e9f6','#947cad'][Math.floor(random()*6)]
       box(x,y+5+random()*(230-y),2,2,dot+'a0')
     }
-    box(x,y,1,3,'#6bc6ff')
-    box(x, y/2+113,1,13,'#162b52')
-    box(x, y/2+120,1,2,'#5acafe')
+    box(x,y,1,3,'#ffe8ab')
+    box(x, y/2+113,1,13,'#393560')
+    box(x, y/2+120,1,2,'#ffab64')
   }
-  box(0,230,880,19,'#10223b')
-  box(0,248,880,272,gradient(248,520,'#267661','#114842'))
-  box(0,250,880,18,'#164279')
-  g.fillStyle='#e2f4ff'
+  box(0,230,880,19,'#282445')
+  box(0,248,880,272,gradient(248,520,'#417c80','#1c4c5e'))
+  box(0,250,880,18,'#5144a0')
+  g.fillStyle='#fffdf7'
   g.font='900 14px sans-serif'
   g.textAlign='center'
   for(const x of [150,730]) g.fillText('F O O T B A L L    S Q U A R E S',x,264)
@@ -108,20 +121,20 @@ function stadium(canvas, yards) {
     const depth = 1/(1-y/(yards*1.42))
     const row = 268+72*(depth-1)
     if(y%5===0) {
-      if(y%10===0) box(0,last,880,row-last,'#c3ffd210')
-      box(0,row,880,1.5*depth,'#bceedb99')
+      if(y%10===0) box(0,last,880,row-last,'#d6e9f616')
+      box(0,row,880,1.5*depth,'#f8efcdbe')
       last = row
       if(y) for(const side of [-1,1]) {
         const x=440+side*177*depth
         g.font='bold '+11*depth+'px sans-serif'
-        g.fillStyle='#ccf9e3aa'
+        g.fillStyle='#fffdf7b0'
         g.fillText(String(y>50?100-y:y),x,row-3)
       }
     }
-    for(const side of [-1,1]) box(440+side*52*depth,row,8*depth*side,depth,'#effffcaa')
+    for(const side of [-1,1]) box(440+side*52*depth,row,8*depth*side,depth,'#fffdf7d9')
   }
-  for(let i=0;i<4200;i++) box(random()*880,268+random()*252,random()*3,1,'#bcffbb12')
-  const yellow='#ffdd53'
+  for(let i=0;i<4200;i++) box(random()*880,268+random()*252,random()*3,1,'#d6e9f612')
+  const yellow='#ffca61'
   g.shadowColor='#001634'
   g.shadowBlur=6
   box(436,205,8,63,yellow)
@@ -177,7 +190,7 @@ function drawKick(canvas, field, result, t = null) {
   g.fill()
   if(!airborne) {
     const end=440+result.aim*18
-    g.strokeStyle='#c1fc55'
+    g.strokeStyle='#fff4e0'
     g.lineWidth=3
     g.setLineDash([8,10])
     g.beginPath()
@@ -188,7 +201,7 @@ function drawKick(canvas, field, result, t = null) {
     g.beginPath()
     g.arc(end,155,12,0,Math.PI*2)
     g.stroke()
-    g.fillStyle='#c1fc55'
+    g.fillStyle='#fff4e0'
     g.fillRect(end-3,152,6,6)
   }
   football(g,x,y,1-progress*0.77,progress*Math.PI*5)
@@ -208,16 +221,23 @@ export function mountArcade(root, { onResult = () => {}, best = {} } = {}) {
     clearTimeout(timer)
     cancelAnimationFrame(frame)
   }
+  const games = {
+    kick:['Field goal','Special teams'],
+    rush:['Route rush','Playbook'],
+    snap:['Score Snap','Daily board'],
+  }
   function card(id) {
-    const kick = id==='kick'
-    return `<div class="arc-shell">
-      <div class="arc-head"><h1>Arcade</h1><div class="arc-tabs" role="group" aria-label="Select game">
-        <button type="button" data-arc="kick" aria-pressed="${kick}">${icon('kick')} Field goal</button>
-        <button type="button" data-arc="rush" aria-pressed="${!kick}">${icon('rush')} Route rush</button>
-      </div></div>
+    const [title,category] = games[id]
+    return `<div class="arc-shell arc-game-${id}">
+      <div class="arc-head">
+        <div><small>Solo practice</small><h1>Arcade</h1></div>
+        <div class="arc-tabs" role="group" aria-label="Select game">
+          ${Object.keys(games).map(key=>`<button type="button" data-arc="${key}" aria-pressed="${key===id}">${icon(key)} ${games[key][0]}</button>`).join('')}
+        </div>
+      </div>
       <div class="arc-board">
         <section class="arc-match">
-          <div class="arc-top"><div><small>${kick?'Special teams':'Playbook'}</small><h2>${kick?'Field goal':'Route rush'}</h2></div>
+          <div class="arc-top"><div><small>${category}</small><h2>${title}</h2></div>
             <div class="arc-tally"><small>Score</small><b data-score>0</b></div>
             <div class="arc-tally"><small>Best</small><b data-best>${Number(records[id])||0}</b></div>
           </div>
@@ -240,7 +260,8 @@ export function mountArcade(root, { onResult = () => {}, best = {} } = {}) {
     current = id
     root.innerHTML = card(current)
     if (id==='kick') playKick()
-    else playRush()
+    else if(id==='rush') playRush()
+    else playSnap(root,{signal:round.signal,finish})
     if(focus) el('.arc-tabs [aria-pressed=true]').focus({preventScroll:true})
   }
   function message(title,text) {
@@ -268,7 +289,7 @@ export function mountArcade(root, { onResult = () => {}, best = {} } = {}) {
       <label class="arc-slide"><span>Power <output data-power></output></span>
         <input aria-label="Kick power" type="range" min="20" max="100" value="50" step="1"></label>`
     const [aim,power]=root.querySelectorAll('.arc-slide input')
-    el('.arc-hint').textContent='3 points per goal. Earn 1 extra for a centered shot and 1 for power within 3% of target. Use the sliders or tap the field to aim.'
+    el('.arc-hint').textContent='Use the sliders or tap the field to aim. Each goal earns 3 points. Add 1 for a centered kick and 1 for power within three percentage points of the target.'
     function update() {
       const angle=Number(aim.value)
       result=flight(rounds[step],angle,Number(power.value))
@@ -341,7 +362,12 @@ export function mountArcade(root, { onResult = () => {}, best = {} } = {}) {
     let state={route:[0,0],score:0,index:0,lives:2,phase:'ready',done:false}
     const button=el('.arc-play')
     el('.arc-stage').innerHTML=`<div class="arc-route">
-      <div class="arc-route-label"></div>
+      <svg class="arc-playchart" viewBox="0 0 500 260" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M70 210L75 57L170 18M158 10L170 18L170 31M112 210Q154 110 165 109T230 18M216 27L230 18L231 36M410 200L420 70L350 20M351 38L350 20L366 19" />
+        <path d="M44 222L60 238M60 222L44 238M235 30L251 46M251 30L235 46M454 38L472 56M472 38L454 56M343 225L361 243M361 225L343 243"/>
+        <circle cx="75" cy="226" r="11"/><circle cx="105" cy="225" r="11"/><circle cx="405" cy="217" r="11"/>
+      </svg>
+      <div class="arc-route-label" aria-live="polite" aria-atomic="true"></div>
       <div class="arc-pad">${directions.map((name,i)=>`<button type="button" class="arc-key arc-key${i}" aria-label="${name}" aria-disabled="true">${icon('dir',[180,270,90,0][i])}<span>${name}</span></button>`).join('')}</div>
       <div class="arc-slots"></div>
     </div>`
@@ -435,7 +461,7 @@ export function mountArcade(root, { onResult = () => {}, best = {} } = {}) {
   }
   root.addEventListener('click',event=>{
     const tab=event.target.closest('[data-arc]')
-    if(tab && (tab.classList.contains('arc-reset')||tab.dataset.arc!==current)) mount(tab.dataset.arc,true)
+    if(tab && Object.hasOwn(games,tab.dataset.arc) && (tab.classList.contains('arc-reset')||tab.dataset.arc!==current)) mount(tab.dataset.arc,true)
   },{signal:session.signal})
   mount('kick')
   return () => {

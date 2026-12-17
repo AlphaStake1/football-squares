@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 190" preserveAspectRatio="none">
+  <defs>
+    <pattern id="crowd" width="43" height="13" patternUnits="userSpaceOnUse">
+      <path d="M0 5h43M0 11h43" stroke="#1d1e3c" stroke-width="4"/>
+      <path d="M0 4h4m12 0h2m4 0h5m8 0h3M6 10h5m8 0h2m5 0h3m8 0h4" stroke="#e7bcaa" stroke-width="2.4"/>
+      <path d="M9 3h3m8 8h2m8-8h2M2 9h1m13 0h2m15-1h2" stroke="#fff5be" stroke-width="2"/>
+    </pattern>
+    <pattern id="screen" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(15)">
+      <circle cx="1.9" cy="2" r="1.75" fill="#151732" opacity=".43"/>
+    </pattern>
+    <pattern id="lamps" width="9" height="9" patternUnits="userSpaceOnUse">
+      <rect x="1" y="1" rx="1.5" width="7" height="7" fill="#fff6cd"/>
+    </pattern>
+    <g id="wing">
+      <path fill="#fff6da" opacity=".14" d="M0 41 525 180 0 120ZM110 0 516 148 0 12V0ZM257 0 511 111 189 0Z"/>
+      <path d="M0 0H226L0 46ZM0 127 385 166 0 157ZM287 0H473L521 102Z" fill="url(#screen)"/>
+      <path d="M0 105 160 139 386 165 600 172V190H0Z" fill="#242342"/>
+      <path d="M0 109 160 143 386 169 600 176V190H0Z" fill="url(#crowd)" opacity=".6"/>
+      <path d="M0 101 160 135 386 161 600 168" fill="none" stroke="#ffcf70" stroke-width="2.5" opacity=".9"/>
+      <path d="M0 152 180 171 420 184 600 185" fill="none" stroke="#212142" stroke-width="9"/>
+      <g transform="translate(20 15) rotate(-11)">
+        <path d="M10 34v65h39V34M10 54l38 22-38 20 38-42-38-20" stroke="#202442" stroke-width="5" fill="none"/>
+        <rect x="-3" y="-3" width="69" height="42" fill="#212142" rx="4"/>
+        <rect width="63" height="36" fill="url(#lamps)"/>
+      </g>
+      <path d="m110 37 9 5 10-5-5 9 4 9-10-4-9 5 4-10ZM444 125l5 3 7-3-4 6 4 7-7-3-6 3 4-7Z" fill="#ffe48e"/>
+      <path d="m86 74 9-3m27 41 13 6M372 20l17 6m30 36-9 1" stroke="#fff2c8" stroke-width="4" opacity=".7"/>
+    </g>
+  </defs>
+  <path fill="#5648b0" d="M0 0h660v190H0Z"/>
+  <path fill="#c64c32" d="M641 0h559v190H559Z"/>
+  <use href="#wing"/><use href="#wing" transform="translate(1200) scale(-1 1)"/>
+  <path d="m557 190 82-190" stroke="#fff3c7" stroke-width="6"/>
+</svg>

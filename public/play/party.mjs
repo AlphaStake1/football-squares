@@ -1,3 +1,5 @@
+import { scoringPeriods } from './scoring.mjs'
+
 const square = n => Number.isInteger(n) && n >= 0 && n < 100
 
 function normalizeName(value) {
@@ -82,8 +84,9 @@ export function partyNext(party) {
 }
 
 export function standings(party, quarters) {
+  const periods = scoringPeriods(quarters)
   return party.players.map(({ name, picks }, seat) => ({
     name, seat, picks: [...picks],
-    hits: quarters.filter(q => picks.includes(q.index)).length
+    hits: periods.filter(q => picks.includes(q.index)).length
   })).sort((a, b) => b.hits - a.hits || a.seat - b.seat)
 }

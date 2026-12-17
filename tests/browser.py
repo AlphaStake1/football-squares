@@ -66,6 +66,76 @@ def nav(page, view):
     expect(link).to_have_attribute("aria-current", "page")
 
 
+def watermarks(browser, url, touch=False):
+    """Only an actively hovered cell may display its square number."""
+    ctx = browser.new_context(viewport={"width": 390 if touch else 1280, "height": 860},
+                              has_touch=touch, reduced_motion="reduce", service_workers="block")
+    page = ctx.new_page()
+    page.set_default_timeout(7000)
+    try:
+        page.goto(url)
+        squares = page.locator(".tiles .tile")
+        numbers = squares.locator(".square-number")
+        expect(numbers).to_have_count(100)
+        assert numbers.all_text_contents() == [f"{i:02}" for i in range(1, 101)]
+        assert squares.evaluate_all("""buttons => buttons.every((b,i) =>
+          b.getAttribute("aria-label") === "Square " + (i + 1) && !b.hasAttribute("title")
+          && b.querySelector('.square-number[aria-hidden=true]'))""")
+
+        def visible():
+            return numbers.evaluate_all("""nodes => nodes.filter(n =>
+                getComputedStyle(n).opacity !== '0').map(n => n.textContent)""")
+
+        page.mouse.move(2, 2)
+        assert visible() == []
+        if touch:
+            squares.first.tap()
+            expect(page.locator(".slot").first).to_contain_text("01")
+            assert visible() == []
+            squares.last.tap()
+            expect(page.locator(".slot").nth(1)).to_contain_text("100")
+            assert visible() == []
+            print("PASS touch selections without sticky square numbers")
+            return
+
+        for i in range(100):
+            squares.nth(i).hover()
+            assert visible() == [f"{i + 1:02}"]
+        expect(numbers.last).to_have_css("opacity", "0.5")
+        expect(numbers.last).to_have_css("pointer-events", "none")
+        page.mouse.move(2, 2)
+        assert visible() == []
+        squares.first.focus()
+        page.keyboard.press("ArrowRight")
+        expect(squares.nth(1)).to_be_focused()
+        assert visible() == []
+        page.keyboard.press("Space")
+        expect(page.locator(".slot").first).to_contain_text("02")
+        selected = squares.nth(1)
+        selected.hover()
+        expect(selected.locator("img")).to_be_visible()
+        assert visible() == ["02"]
+        page.locator('[data-action="lock"]').click()
+        expect(page.locator('[data-action="advance"]')).to_be_visible()
+        page.mouse.move(2, 2)
+        assert visible() == []
+        selected.hover()
+        assert visible() == ["02"]
+        for axis in ("x", "y"):
+            digits = page.locator(".axis." + axis)
+            assert sorted(digits.all_text_contents()) == list("0123456789")
+            expect(digits.first).to_have_css("opacity", "1")
+        page.locator('[data-action="advance"]').click()
+        winner = page.locator(".tile.winner")
+        winner.hover()
+        assert visible() == [f"{int(winner.get_attribute('data-id')) + 1:02}"]
+        page.mouse.move(2, 2)
+        assert visible() == []
+        print("PASS 100 isolated watermarks, keyboard, artwork, score digits and winner")
+    finally:
+        ctx.close()
+
+
 def picking(page, url):
     page.goto(url)
     tiles = page.locator(".tile")
@@ -108,6 +178,7 @@ def challenge(page, url):
     incoming = [22, 0, "Captain", [65, 68]]
     page.goto(url + "#challenge=" + quote(json.dumps(incoming)))
     expect(page.locator("#modalTitle")).to_have_text("Friend challenge")
+    expect(page.locator("#modal")).to_contain_text("Legacy draw")
     assert not urlsplit(page.url).fragment
     page.locator("[data-action=accept]").click()
     page.locator("[data-action=quick]").click()
@@ -121,14 +192,31 @@ def challenge(page, url):
     for number, index in enumerate([65, 68, 45, 14], 1):
         advance.click()
         expect(page.locator(".winner")).to_have_attribute("data-id", str(index))
-        expect(page.locator(".log button")).to_have_count(number)
+        expect(page.locator(".log button")).to_have_count(5 if number == 4 else number)
         if number == 2:
             before = saved(page)
             page.reload()
             expect(advance).to_contain_text("3")
             assert saved(page) == before
     expect(page.locator(".call")).to_contain_text("overtime")
-    expect(page.locator(".summary")).to_contain_text("1 of 4")
+    expect(page.locator(".summary")).to_contain_text("1 of 5 periods won")
+    assert saved(page, CLUB)["periods"] == saved(page, CLUB)["history"][0]["periods"] == 5
+    regulation = page.locator('.log [data-id="3"]')
+    overtime = page.locator('.log [data-id="4"]')
+    expect(regulation).to_contain_text("#75")
+    expect(overtime).to_contain_text("#15")
+    regulation.click()
+    expect(regulation).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".winner")).to_have_attribute("data-id", "74")
+    expect(page.locator(".call")).to_contain_text("regulation")
+    expect(page.locator(".result-heading")).to_contain_text("Q4")
+    expect(page.locator(".co-advisor button")).to_have_attribute("data-question", "Who won Q4?")
+    overtime.click()
+    expect(overtime).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".winner")).to_have_attribute("data-id", "14")
+    expect(page.locator(".result-heading")).to_contain_text("OT")
+    expect(page.locator(".co-advisor button")).to_have_attribute("data-question", "Who won OT?")
+    expect(page.locator(".call")).to_contain_text("overtime")
     expect(page.locator(".summary")).to_contain_text("Captain won 2")
     expect(page.locator(".summary")).to_contain_text("+95 XP")
     # 25 for the board, 40 for one hit and two daily goals worth 15 each.
@@ -161,14 +249,19 @@ def player_and_lounge(page):
     page.keyboard.press("Escape")
     nav(page, "lounge")
     expect(page.locator(".club-match")).to_have_count(1)
+    expect(page.locator(".club-match")).to_contain_text("1 of 5 periods won")
     expect(page.locator(".club-task.club-active")).to_have_count(2)
     layout(page, "lounge")
     page.locator("[data-club=pass]").click()
-    page.locator(".tile").nth(65).click()
+    page.locator(".tile").nth(74).click()
     page.locator("[data-action=lock]").click()
     for _ in range(4):
         page.locator("[data-action=advance]").click()
     expect(page.locator(".summary")).to_contain_text("Replay complete")
+    expect(page.locator(".summary")).to_contain_text("1 of 5 periods won")
+    expect(page.locator('.log [data-id="3"]')).to_contain_text("Hit")
+    expect(page.locator('.log [data-id="4"]')).to_contain_text("Miss")
+    assert saved(page, CLUB)["periods"] == 5
     assert saved(page, CLUB)["xp"] == 95
     nav(page, "lounge")
     page.locator("[data-club=daily]").click()
@@ -235,15 +328,26 @@ def game_night(page):
             page.reload()
             assert saved(page) == previous
         click("lock")
+    # All twelve picks can already be visible before the async lock completes.
+    expect(page.locator('[data-action="advance"]')).to_be_visible()
     expect(page.locator(".tile[data-seat]")).to_have_count(12)
+    opening = saved(page)
+    assert len(opening["game"]["draw"]) == 1 and len(opening["config"]["digest"]) == 64
     page.reload()
+    assert saved(page) == opening
     expect(page.locator(".seat")).to_have_count(4)
-    for _ in range(4):
+    for turn in range(1, 5):
         click("advance")
+        page.wait_for_function("([key,n])=>JSON.parse(localStorage.getItem(key)).game.quarters.length===n",
+                               arg=[BOARD, turn])
+        assert len(saved(page)["game"]["draw"]) == turn + 1
     game = saved(page)["game"]
     assert game["phase"] == "final"
     for seat in saved(page)["party"]["players"]:
-        count = sum(q["index"] in seat["picks"] for q in game["quarters"])
+        periods = [q["index"] for q in game["quarters"]]
+        if "regulation" in game["quarters"][3]:
+            periods.append(game["quarters"][3]["regulation"]["index"])
+        count = sum(i in seat["picks"] for i in periods)
         expect(page.locator(".seat").filter(has_text=seat["name"])).to_contain_text(f"{count} hit")
     layout(page,"group standings")
     page.locator(".matchmenu").click()
@@ -283,6 +387,8 @@ if __name__ == "__main__":
     with server() as url, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)
         try:
+            watermarks(browser, url)
+            watermarks(browser, url, touch=True)
             for width in (1280, 360):
                 run(browser, url, width)
         finally:

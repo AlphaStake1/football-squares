@@ -1,19 +1,7 @@
-import GameGuide from '@/components/GameGuide';
+import GameEntry from '@/components/GameEntry';
 
-export const metadata = {
-  title: 'Player rewards | Football Squares',
-  description: "This game uses local achievements. You can play and collect badges without a wallet or NFT.",
-};
+export const metadata = { title: 'NFT guide | Football Squares' };
 
 export default function Page() {
-  return (
-    <GameGuide
-      title="Player rewards"
-      intro={metadata.description}
-      sections={[
-        ["Your badges","Open your player profile in the top right of the game to see achievements for finishing boards, winning quarters and playing arcade games."],
-        ["Your progress","Visit the lounge to track goals and earn XP. Badges stay in your browser and have no cash value."],
-      ]}
-    />
-  );
+  return <GameEntry view="collectibles" title="NFT guide" />;
 }

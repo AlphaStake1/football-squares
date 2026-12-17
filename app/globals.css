@@ -104,41 +104,10 @@
   }
 }
 
-/* Dark mode specific styles */
-.dark {
-  /* Custom dark mode background for main sections */
-  .bg-\[#faf9f5\] {
-    @apply bg-[#1a1a2e];
-  }
-  
-  .bg-white {
-    @apply bg-[#002244];
-  }
-  
-  /* Text color adjustments for dark mode */
-  .text-\[#002244\] {
-    @apply text-white;
-  }
-  
-  .text-\[#708090\] {
-    @apply text-[#96abdc];
-  }
-  
-  /* Border adjustments */
-  .border-gray-200 {
-    @apply border-[#004953];
-  }
-  
-  .border-gray-300 {
-    @apply border-[#004953];
-  }
-  
-  /* Background adjustments for cards and sections */
-  .bg-gray-50 {
-    @apply bg-[#004953];
-  }
-  
-  .bg-gray-100 {
-    @apply bg-[#004953];
-  }
-}
+/* The legacy shell uses ordinary selectors so no extra PostCSS plugin is needed. */
+.dark .bg-\[\#faf9f5\] { background: #24233e; }
+.dark .bg-white { background: #202442; }
+.dark .text-\[\#002244\] { color: #fffdf7; }
+.dark .text-\[\#708090\] { color: #cec7ed; }
+.dark .border-gray-200, .dark .border-gray-300 { border-color: #675f88; }
+.dark .bg-gray-50, .dark .bg-gray-100 { background: #373350; }

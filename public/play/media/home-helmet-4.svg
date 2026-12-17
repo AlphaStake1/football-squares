@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<title>Rose Rally</title>
+<defs>
+  <pattern id="grain" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2" fill="#411933" opacity=".32"/></pattern>
+  <clipPath id="round"><circle r="201"/></clipPath>
+</defs>
+<rect width="512" height="512" fill="#411933"/>
+<path fill="#c53155" d="M0 270 512 30V157L0 397Z"/>
+<path fill="#ffbecc" d="M0 426 512 186V200L0 440Z"/>
+<path fill="#fff0d4" d="M0 447 512 207V212L0 452Z"/>
+<rect width="512" height="512" fill="url(#grain)"/>
+<rect width="482" height="482" x="15" y="15" rx="8" stroke="#fff0d4" fill="none" stroke-width="3" opacity=".78"/>
+<g fill="#ffbecc"><circle cx="28" cy="28" r="5"/><circle cx="484" cy="28" r="5"/><circle cx="28" cy="484" r="5"/><circle cx="484" cy="484" r="5"/></g>
+<g transform="translate(256 256)">
+  <circle r="220" fill="#411933" stroke="#fff0d4" stroke-width="6"/>
+  <circle r="207" fill="#ffbecc" stroke="#ffbecc" stroke-width="3"/>
+  <g clip-path="url(#round)" opacity=".36" fill="#fff0d4"><path transform="rotate(0)" d="M0 0L-27 -255H27Z"/><path transform="rotate(30)" d="M0 0L-27 -255H27Z"/><path transform="rotate(60)" d="M0 0L-27 -255H27Z"/><path transform="rotate(90)" d="M0 0L-27 -255H27Z"/><path transform="rotate(120)" d="M0 0L-27 -255H27Z"/><path transform="rotate(150)" d="M0 0L-27 -255H27Z"/><path transform="rotate(180)" d="M0 0L-27 -255H27Z"/><path transform="rotate(210)" d="M0 0L-27 -255H27Z"/><path transform="rotate(240)" d="M0 0L-27 -255H27Z"/><path transform="rotate(270)" d="M0 0L-27 -255H27Z"/><path transform="rotate(300)" d="M0 0L-27 -255H27Z"/><path transform="rotate(330)" d="M0 0L-27 -255H27Z"/></g>
+  <circle r="188" fill="none" stroke="#411933" stroke-width="4" stroke-dasharray="6 11" opacity=".5"/>
+</g>
+<g fill="#fff0d4" stroke="#411933" stroke-width="4" stroke-linejoin="round">
+  <path transform="translate(79 128) scale(1.5)" d="M0-19 5-5 19 0 5 5 0 19-5 5-19 0-5-5Z"/>
+  <path transform="translate(399 123)" d="M0-19 5-5 19 0 5 5 0 19-5 5-19 0-5-5Z"/>
+  <path transform="translate(113 398) scale(.9)" d="M0-19 5-5 19 0 5 5 0 19-5 5-19 0-5-5Z"/>
+</g>
+<g transform="rotate(2 252 250)" stroke-linecap="round" stroke-linejoin="round" stroke="#411933" stroke-width="10">
+  <path fill="#411933" stroke="#fff0d4" stroke-width="21" d="M135 354Q73 269 97 189C139 43 362 63 388 210L393 225L369 238L285 303L304 337L238 390L177 369Z"/>
+  <path fill="#c53155" d="M135 354Q73 269 97 189C139 43 362 63 388 210L393 225L315 242Q295 274 304 337L238 390L177 369Z"/>
+  <path fill="url(#grain)" d="M100 251Q162 319 302 266L304 337L238 390L177 369L135 354Z" stroke="none"/>
+  <path fill="#ff728f" d="M123 265Q104 158 216 123Q119 167 123 265Z" stroke="none"/>
+  <path fill="#fff0d4" d="M181 105Q308 122 329 235L369 226Q351 126 253 95Q214 90 181 105Z" stroke-width="7"/>
+  <path fill="#ffbecc" d="M218 104Q329 124 347 228L357 224Q337 125 237 103Z" stroke="none"/>
+  <path d="M141 290Q160 321 191 327" stroke="#fff0d4" fill="none" stroke-width="7"/>
+  <path d="M285 176l10 17m-23-4 8 14" fill="none" stroke-width="8"/>
+  <path fill="#411933" d="M305 235L391 221L369 278L294 279Z"/>
+  <path stroke="none" fill="#ff728f" d="M320 243L379 233L371 247L317 256Z"/>
+  <g fill="#fff0d4" transform="translate(204 221) rotate(-8)" stroke-width="8"><path d="M-12-41Q0-68 17-42Q52-53 48-17Q75 3 44 19Q49 55 16 42Q0 67-17 42Q-52 53-48 17Q-75-3-44-19Q-49-55-12-41Z"/><circle r="26" fill="#ffbecc"/><path d="M-11 5Q-6-15 11-4Q20 4 8 13" fill="none" stroke-width="6"/></g>
+  <g fill="none">
+    <path stroke-width="23" d="M313 245L396 239Q411 239 414 257L423 326Q424 354 399 380L377 402Q367 410 349 402L235 326M291 292L415 284M306 343L417 331M371 245L378 393"/>
+    <path stroke="#fff0d4" stroke-width="9" d="M313 245L396 239Q411 239 414 257L423 326Q424 354 399 380L377 402Q367 410 349 402L235 326M291 292L415 284M306 343L417 331M371 245L378 393"/>
+  </g>
+  <circle cx="235" cy="322" r="24" fill="#fff0d4" stroke-width="7"/>
+  <circle cx="235" cy="322" r="10" fill="#411933" stroke="none"/>
+  <rect x="285" y="226" width="34" height="34" rx="8" fill="#ffbecc" stroke-width="7"/>
+  <path d="M301 242h3" stroke-width="8"/>
+</g>
+</svg>

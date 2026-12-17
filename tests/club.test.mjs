@@ -1,13 +1,16 @@
 import {beforeEach, afterEach, test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createGame, lock, advance, quickPick} from '../public/play/engine.mjs'
-let loadClub, saveClub, recordGame, recordArcade, shareGame, readChallenge
+import {createGame, lock, advance, quickPick, toggle} from '../public/play/engine.mjs'
+import {periodResults, scoringPeriods} from '../public/play/scoring.mjs'
+import {fixturesForWeek, simulate} from '../public/play/season-fixtures.mjs'
+import {settle, terms} from '../public/play/pool.mjs'
+let loadClub, saveClub, recordGame, recordRoomFinish, recordArcade, shareGame, readChallenge
 let version = 0
 const now = Date.now
 
 async function init() {
   const mod = await import(`../public/play/club.mjs?test=${++version}`)
-  ;({loadClub, saveClub, recordGame, recordArcade, shareGame, readChallenge} = mod)
+  ;({loadClub, saveClub, recordGame, recordRoomFinish, recordArcade, shareGame, readChallenge} = mod)
 }
 
 beforeEach(async () => {
@@ -32,7 +35,7 @@ test('quarter wins, daily bonuses, history and replay limits survive reload', as
   const c = loadClub()
   const g = play(123)
   assert.equal(recordGame(c, createGame(123)), 0)
-  assert.equal(recordGame(c, g), 55 + 40*g.quarters.filter(q=>q.hit).length)
+  assert.equal(recordGame(c, g), 55 + 40*scoringPeriods(g.quarters).filter(q=>g.picks.includes(q.index)).length)
   assert.equal(c.streak, 1)
   assert.equal(c.boards, 1)
   assert.equal(recordGame(c, g), 0)
@@ -90,7 +93,7 @@ test('portable challenge with Unicode nickname and no unrelated URL state', asyn
   assert.deepEqual(readChallenge(),{seed:g.seed,match:g.match,name:c.name,picks:g.picks})
   const rival = {...readChallenge(),picks:[g.quarters[0].index]}
   recordGame(c,g,rival)
-  assert.equal(c.duel.host,g.quarters.filter(q=>q.index===rival.picks[0]).length)
+  assert.equal(c.duel.host,scoringPeriods(g.quarters).filter(q=>q.index===rival.picks[0]).length)
   assert.equal(c.duel.guest,c.hits)
 })
 
@@ -133,6 +136,32 @@ test('quota failure keeps the latest results for this session', () => {
   assert.deepEqual(loadClub().best,{kick:18,rush:7})
 })
 
+test('a history action always targets the displayed game if a second tab changes the shared club', async () => {
+  const {mountClub} = await import(`../public/play/club.mjs?test=${version}`)
+  const c = loadClub()
+  const original = play(12)
+  recordGame(c,original)
+  const teams = [{home:{abbr:'SEA',city:'Seattle'},away:{abbr:'PHX',city:'Phoenix'}}]
+  const listeners = {}
+  const root = {innerHTML:'',addEventListener(k,fn){ listeners[k]=fn }}
+  let result
+  const unmount = mountClub(root,{club:c,game:()=>original,teams,view:'profile',
+    onPlay:(seed,match,rival)=>{ result = {seed,match,rival} }})
+  const button = root.innerHTML.match(/data-club="(replay-[^"]+)"/)[1]
+  const second = loadClub()
+  recordGame(second,play(13))
+  Object.assign(c,loadClub())
+  assert.equal(c.history[0].seed,13)
+  await listeners.click({target:{closest:()=>({dataset:{club:button}})}})
+  assert.equal(result.seed,12)
+  assert.equal(result.match,original.match)
+  assert.deepEqual(result.rival.picks,original.picks)
+  result = null
+  await listeners.click({target:{closest:()=>({dataset:{club:'replay-13:0'}})}})
+  assert.equal(result,null)
+  unmount()
+})
+
 test('lounge presents valid challenge actions and mirrors board tile numbers and home-first scores',async () => {
   const {mountClub} = await import(`../public/play/club.mjs?test=${version}`)
   const c = loadClub()
@@ -164,8 +193,170 @@ test('quarter calls use incremental points and reward only a fresh board', async
   assert.equal(correctCalls(quarters,calls),4)
   assert.equal(correctCalls(quarters,['tie','home','away',null]),0)
   assert.equal(correctCalls(quarters),0)
-  const hits=quarters.filter(q=>game.picks.includes(q.index)).length
+  const hits=scoringPeriods(quarters).filter(q=>game.picks.includes(q.index)).length
   const result={...game,quarters}
   assert.equal(recordGame(c,result,null,calls),25+hits*40+30+40)
   assert.equal(recordGame(c,result,null,calls),0)
+})
+
+test('a Q4 tie counts separately from OT in awards, progression, challenges and replays', async () => {
+  const c = loadClub()
+  let game = lock(toggle(createGame(22),74))
+  for (let n=0; n<4; n++) game = advance(game)
+  assert.deepEqual(scoringPeriods(game.quarters).map(q=>q.index),[65,68,45,74,14])
+  const account = settle(game,terms(5),[{picks:game.picks,vip:false}],100)
+  assert.equal(account.totals[0],10688)
+  assert.equal(recordGame(c,game,{seed:22,match:0,name:'Visitors',picks:[74,14]}),25+40+15)
+  assert.equal(c.periods,5)
+  assert.equal(c.hits,1)
+  assert.equal(c.history[0].periods,5)
+  assert.equal(c.history[0].hits,1)
+  assert.deepEqual(c.duel,{name:'Visitors',guest:1,host:2,periods:5})
+  await init()
+  assert.deepEqual(loadClub(),c)
+  const replay = {...game,picks:[14,74]}
+  assert.equal(recordGame(c,replay),0)
+  assert.equal(c.duel.guest,2)
+  assert.equal(c.duel.host,1)
+  assert.equal(c.periods,5)
+  assert.equal(c.hits,1)
+})
+
+test('five-hit weekly history and duels survive reload, with only four predictions', async () => {
+  const {correctCalls} = await import('../public/play/club.mjs')
+  const c = loadClub()
+  const f = Array.from({length:18},(_,n)=>fixturesForWeek(n+1)).flat().find(f=>{
+    const periods = periodResults(simulate(f))
+    return new Set(periods.map(q=>q.hits[0].index)).size===5
+  })
+  assert.ok(f)
+  const picks = periodResults(simulate(f)).map(q=>q.hits[0].index)
+  let game = lock(picks.reduce(toggle,createGame(f.seed,f.match,5)))
+  for(let i=0; i<4; i++) game = advance(game)
+  const calls = game.quarters.map(({home,away},i,q)=>{
+    const lead = home-away-(q[i-1]?.home || 0)+(q[i-1]?.away || 0)
+    return lead>0 ? 'home' : lead<0 ? 'away' : 'tie'
+  })
+  assert.equal(correctCalls(game.quarters,[...calls,'home']),4)
+  game = {...game,fixture:f.id}
+  const rival = {seed:f.seed,match:f.match,fixture:f.id,picks,limit:5,name:'Five'}
+  assert.equal(recordGame(c,game,rival,calls),295)
+  await init()
+  const saved = loadClub()
+  assert.equal(saved.history[0].hits,5)
+  assert.equal(saved.history[0].periods,5)
+  assert.equal(saved.duel.guest,5)
+  assert.equal(saved.duel.host,5)
+  assert.equal(saved.periods,5)
+  assert.equal(recordGame(saved,game,rival,calls),0)
+  assert.equal(saved.xp,295)
+})
+
+test('older four-quarter records preserve XP and history, and count only new overtime periods', async () => {
+  const legacy = {boards:7,hits:4,xp:833,seen:['22:0'],history:[
+    {seed:22,match:0,picks:[74],home:19,away:16,hits:0,day:15},
+  ],duel:{name:'Old team',host:4,guest:0}}
+  localStorage.setItem('x',JSON.stringify(legacy))
+  const c = loadClub()
+  assert.equal(c.periods,28)
+  assert.equal(c.history[0].periods,4)
+  assert.equal(c.duel.periods,4)
+  assert.equal(recordGame(c,play(22)),0)
+  assert.equal(c.xp,833)
+  assert.equal(c.duel.host,1)
+  assert.equal(c.history[0].hits,0)
+  assert.equal(c.duel.periods,5)
+  const game = play(17)
+  recordGame(c,game)
+  await init()
+  assert.equal(loadClub().periods,28+periodResults(game).length)
+  assert.equal(loadClub().history[1].periods,4)
+})
+
+test('malformed overtime data does not inflate a record', () => {
+  const c = loadClub()
+  const game = play(22)
+  game.quarters[3].regulation.index = 100
+  assert.equal(recordGame(c,game),0)
+  game.quarters[3].regulation.index = 74
+  game.quarters[0].regulation = game.quarters[3].regulation
+  assert.equal(recordGame(c,game),0)
+  assert.equal(c.boards,0)
+})
+
+function roomFinal(seed = 22) {
+  const g = play(seed)
+  return {
+    seed, match:g.match, turn:4, locked:true, me:1, cap:10,
+    id:'private-room', title:'Private board', invite:'private-invite',
+    players:[{name:'Home guest',picks:[65]}, {name:'Away guest',picks:[68,74,14]}],
+    quarters:g.quarters.map(({hit, ...q})=>q)
+  }
+}
+
+test('a verified room awards only this seat’s progress and keeps no room history or private data', async () => {
+  const c = loadClub(), stale = loadClub(), room = roomFinal()
+  // Guest wins Q2, regulation and OT. First board and three-pick goals each award 15.
+  assert.equal(recordRoomFinish(c,room),25+3*40+30)
+  assert.equal(c.xp,175)
+  assert.equal(c.level,2)
+  assert.equal(c.boards,1)
+  assert.equal(c.hits,3)
+  assert.equal(c.periods,5)
+  assert.equal(c.streak,1)
+  assert.equal(c.daily.boards,1)
+  assert.equal(c.daily.full,1)
+  assert.deepEqual(c.seen,['22:0'])
+  assert.deepEqual(c.history,[])
+  assert.deepEqual(c.crewRecord,{})
+  assert.equal(c.duel,null)
+  const raw = localStorage.getItem('football-squares.club.v1')
+  assert.doesNotMatch(raw,/private|guest|picks|quarters|players|invite|room/i)
+  assert.equal(recordRoomFinish(stale,{...room,id:'another-id',me:0}),0)
+  assert.deepEqual(stale,c)
+  await init()
+  const reloaded = loadClub()
+  assert.equal(recordRoomFinish(reloaded,room),0)
+  assert.equal(recordGame(reloaded,play(22)),0)
+  assert.deepEqual(reloaded,c)
+})
+
+test('room and solo boards share streaks, duplicate protection and daily goals', () => {
+  let time = Date.UTC(2026,11,14,23,59)
+  Date.now = () => time
+  const c = loadClub()
+  const room = {...roomFinal(),me:0}
+  assert.equal(recordRoomFinish(c,room),25+40+15)
+  assert.equal(c.daily.full,0)
+  const solo = play(17)
+  const extra = scoringPeriods(solo.quarters).filter(q=>solo.picks.includes(q.index)).length
+  assert.equal(recordGame(c,solo),25+40*extra+15)
+  assert.equal(recordRoomFinish(c,roomFinal(17)),0)
+  const history = structuredClone(c.history)
+  time += 120000
+  const second = roomFinal(18)
+  second.players[1] = {vip:true,picks:[0,1,2,3,4,5,6,7,8,9]}
+  const periods = scoringPeriods(second.quarters)
+  assert.equal(recordRoomFinish(c,second),25+40*periods.filter(q=>q.index < 10).length+30)
+  assert.equal(c.streak,2)
+  assert.equal(c.boards,3)
+  assert.equal(c.daily.boards,1)
+  assert.equal(c.daily.full,1)
+  assert.deepEqual(c.history,history)
+})
+
+test('incomplete rooms, malformed outcomes, invalid seats and overlapping picks earn nothing', () => {
+  const c = loadClub(), room = roomFinal()
+  const q = room.quarters, other = room.players[0]
+  for (const patch of [
+    {turn:3}, {locked:false}, {seed:-1}, {seed:2**32}, {match:4}, {me:-1}, {me:2},
+    {quarters:q.slice(0,3)}, {quarters:Array(4)}, {quarters:[...q.slice(0,3),{...q[3],regulation:{...q[3].regulation,index:100}}]},
+    {players:[other]}, {players:[other,null]}, {players:[other,{left:true,picks:[3]}]},
+    {players:[other,{picks:[]}]}, {players:[other,{picks:[65]}]}, {players:[other,{picks:[1,1]}]},
+    {players:[other,{picks:[100]}]}, {players:[other,{vip:false,picks:[0,1,2,3,4,5]}]}, {cap:2}
+  ]) assert.equal(recordRoomFinish(c,{...room,...patch}),0)
+  assert.equal(recordRoomFinish(c,null),0)
+  assert.deepEqual(c,loadClub())
+  assert.equal(c.xp,0)
+  assert.deepEqual(c.seen,[])
 })

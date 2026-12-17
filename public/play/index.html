@@ -2,27 +2,42 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="theme-color" content="#0b1424">
-<meta name="description" content="Pick three squares and play four quarters of simulated football. Challenge a friend, earn XP and play the skill arcade for free.">
-<title>Football Squares • Game Day</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#fffdf7">
+<meta name="description" content="Pick squares, collect artwork, play the season and host a game night. Free simulated football, with no purchases or cash prizes.">
+<title>Football Squares · Game Day</title>
 <link rel="icon" href="mark.svg">
 <link rel="preload" href="display.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="barlow.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="bold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="game.css">
 <link rel="stylesheet" href="club.css">
 <link rel="stylesheet" href="arcade.css">
+<link rel="stylesheet" href="coach.css">
+<link rel="stylesheet" href="crew-duel.css">
+<link rel="stylesheet" href="season.css">
+<link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="community.css">
+<link rel="stylesheet" href="guide.css">
+<link rel="stylesheet" href="support.css">
 <script type="module" src="game.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to game</a>
 <header class="top"><div class="wrap nav">
-<button class="brand" data-action="board" aria-label="Football Squares home"><img src="mark.svg" alt="" width="39" height="39"><span>Football <b>Squares</b></span></button>
+<button class="brand" data-action="board" aria-label="Football Squares home"><img src="mark.svg" alt="" width="47" height="47"><span>Football <b>Squares</b></span></button>
 <nav aria-label="Game"></nav>
-<div class="utility"><button class="sound icon" data-action="sound"></button><button id="player" data-action="profile"></button></div>
+<div class="utility"><button class="co-ask" data-action="coach">Ask</button><button id="balance" data-action="wallet"></button><button class="sound icon" data-action="sound"></button><button id="player" data-action="profile"></button></div>
 </div></header>
 <main class="wrap" id="main" tabindex="-1"><noscript>Turn on JavaScript to play Football Squares.</noscript></main>
-<footer class="wrap foot"><span>Free play · Simulated football · No wagers</span><button data-action="help">How to play</button><span id="storage">Saved on this device</span></footer>
+<footer class="wrap foot">
+  <div><span>18+ · Simulated football · No wagers</span><span id="storage">Saved on this device</span></div>
+  <div><button data-go="rules">How to play</button><button data-go="privacy">Privacy notice</button><button data-go="terms">Terms</button><button data-go="support">Help</button></div>
+</footer>
+<div id="coach"></div>
 <dialog id="modal" aria-labelledby="modalTitle"></dialog>
 <div role="status" aria-live="polite" id="notice"></div>
 </body>
