@@ -12,6 +12,26 @@ export function motif(key) {
   return '<svg viewBox="-13 -13 26 26" aria-hidden="true">'+mark(key)+'</svg>'
 }
 
+// Club crests use separate silhouettes as well as color. Both the image
+// and the accessible name come from this fixed, public set of originals.
+export const crestNames=['Beacon','Summit','Bluebird','Football','Lightning','Comet']
+const crestArt=[
+  ['#10545c','#7beddb','<path fill="#ffe29a" d="M20 17 3 11v10l17-2zm8 0 17-6v10l-17-2Z"/><path d="m17 35 4-17h6l4 17zM19 16l5-6 5 6Z" fill="#fff5d9"/><path d="M19 24h10l1 5H18z" fill="#e76749"/><path fill="none" stroke="#8dfff1" stroke-width="3" d="M8 35q4 4 8 0t8 0 8 0 8 0"/>'],
+  ['#743047','#ffad7c','<circle cx="33" cy="17" r="6.3" fill="#ffbe6e"/><path fill="#fff7db" d="M5 33 20 10l10 15 4-5 10 13Z"/><path fill="#e37450" d="M9 33 19 19l3 6 2-3 8 11Z"/><path fill="#381c38" d="m15 33 6-7 7 7 6-6 6 6Z"/>'],
+  ['#16428a','#9ad3ff','<path fill="#61bcfa" d="M6 10q12 4 22 17L9 28l9-4Z"/><path fill="#fff8d9" d="m5 34 13-9 11-9q7-6 11 2l5 1-6 3Q34 36 17 33l-6 5 1-5Z"/><path fill="#95deff" d="M31 25Q21 17 10 19l6 4-8 1q15 10 23 1"/><circle cx="35" cy="18" r="1.5" fill="#152d55"/>'],
+  ['#8a3b1e','#ffca73','<g transform="translate(24 24) scale(1.34)" color="#ffe5b3">'+mark('ball')+'</g>'],
+  ['#4f318c','#dfb1ff','<g transform="translate(23 23) scale(1.28)" color="#fff184">'+mark('bolt')+'</g>'],
+  ['#393265','#ffcf79','<path fill="#ff9f79" d="M4 12 23 16 21 20ZM3 22l18-1v4ZM5 32l16-6 3 3Z"/><g transform="translate(28 23) scale(1.13)" color="#ffdf8c">'+mark('star')+'</g>'],
+]
+export function crestIcon(index=0){
+  const id=Number.isInteger(index)&&crestNames[index]?index:0
+  const [base,rim,art]=crestArt[id]
+  return `<svg viewBox="0 0 48 48" class="ch-crest" role="img" aria-label="${crestNames[id]} crest">
+    <path fill="${base}" stroke="${rim}" stroke-width="2" d="M24 2 45 8v13q0 17-21 25Q3 38 3 21V8Z"/>
+    <path d="m6 10 18-5 18 5" stroke="#fff" opacity=".4" fill="none"/>${art}
+  </svg>`
+}
+
 export function badge(key, paper = false) {
   const tip = paper ? '#e6975f' : '#e8b65b'
   return `<svg viewBox="-50 -50 100 107" aria-hidden="true">

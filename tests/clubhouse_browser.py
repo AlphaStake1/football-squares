@@ -47,7 +47,7 @@ def check(browser, url, width, captures=None):
     body=page.locator('[data-house-copy]').input_value()
     assert 'Invitation' in body and '1 of 100' in body
     shared=body.splitlines()[-1]
-    assert shared==url+'#clubhouse=v1-1170-2',shared
+    assert shared==url+'#clubhouse=v2-'+profile()['club']['tag']+'-001170-2',shared
     click('back');click('film-room')
     page.locator('[data-house-setting="game"]').select_option(index=1)
     click('member')
@@ -94,11 +94,135 @@ def check(browser, url, width, captures=None):
     page.goto(url+'#clubhouse=invalid')
     expect(page.locator('.ch-header')).to_contain_text('This device')
     assert profile()['club']==own
+    # Explore from the Lounge, then follow a second leader without leaving the first.
+    north,blue='0000000000000001','0000000000000002'
+    picker=page.locator('[data-house-switch]')
+    def choose(tag):
+        item=page.locator(f'[data-house-option="{tag}"]')
+        if width<450:
+            picker.tap()
+            item.tap()
+        else:
+            picker.click()
+            item.click()
+    followed=page.locator('.ch-options [aria-label="Following"] button')
+    page.goto(url+'#lounge')
+    choose(north)
+    expect(page.locator('.fsq-house h1')).to_have_text('Ridge Runners')
+    expect(page.locator('.ch-header')).to_contain_text('Northstar')
+    expect(page.locator('[data-house="leader"]')).to_have_count(0)
+    click('follow')
+    expect(followed).to_have_count(1)
+    choose(blue)
+    expect(page.locator('.fsq-house h1')).to_have_text('Sunday Social')
+    click('follow')
+    expect(followed).to_contain_text(['Northstar','Bluebird'])
+    expect(followed.locator('.ch-crest')).to_have_count(2)
+    expect(picker.get_by_role('img')).to_have_accessible_name('Bluebird crest')
+    picker.focus()
+    page.keyboard.press('ArrowDown')
+    expect(followed.first).to_be_focused()
+    expect(followed.first.get_by_role('img')).to_have_accessible_name('Summit crest')
+    scene('menu')
+    page.keyboard.press('Escape')
+    expect(picker).to_be_focused()
+    scene('following')
+    click('add')
+    expect(page.locator('.ch-stat.ch-accent')).to_contain_text('100 of 100')
+    assert profile()['club']==own
+    page.reload()
+    expect(picker).to_have_attribute('data-current',blue)
+    expect(page.locator('.ch-stat.ch-accent')).to_contain_text('100 of 100')
+    choose(north)
+    expect(page.locator('.ch-stat.ch-accent')).to_contain_text('32 of 100')
+    click('hide')
+    choose(blue)
+    expect(page.locator('.ch-stat.ch-accent')).to_contain_text('100 of 100')
+    page.locator('[data-go="lounge"].ch-return').click()
+    expect(picker).to_have_attribute('data-current',blue)
+    choose(north)
+    expect(page.locator('[data-house="hide"]')).to_be_visible()
+    assert profile()['active']==north
+    click('forget');click('cancel')
+    expect(followed).to_have_count(2)
+    click('forget');click('unfollow')
+    expect(picker).to_have_attribute('data-current','home')
+    expect(followed).to_have_count(1)
+    assert profile()['club']==own and len(profile()['archive'])==2 and len(profile()['pins'])==3
+    # A different session sends two conflicting designs. Never silently replace a saved copy.
+    external=url+'#clubhouse=v2-7777777777777777-435010-00'
+    page.goto(external)
+    click('follow')
+    expect(followed).to_have_count(2)
+    click('star');click('add')
+    page.goto(external+'1')
+    click('follow')
+    expect(page.locator('.ch-step')).to_contain_text('Which flag')
+    scene('compare')
+    click('saved')
+    assert profile()['following'][1]['patches']==['star']*3
+    page.goto(external+'1')
+    click('follow');click('replace')
+    assert profile()['following'][1]['patches']==['star','star','bolt']
+    assert profile()['club']==own
+    assert page.url==url+'#clubhouse'
+    expect(followed).to_have_count(2)
+    expect(page.locator('[data-house="leader"]')).to_have_count(0)
+    page.goto(url+'#clubhouse=v1-1170-2')
+    expect(page.locator('[data-house="follow"]')).to_have_count(0)
+    click('home')
+    click('leader')
+    page.locator('[data-house-setting="alias"]').select_option(index=6)
+    click('crest-5')
+    expect(picker.get_by_role('img')).to_have_accessible_name('Comet crest')
+    click('event')
+    assert "Club leader · Red Zone · Comet crest" in page.locator('[data-house-copy]').input_value()
+    assert profile()['club']['tag']==own['tag']
+    # Identically named clubs stay distinct. Even a colliding short code expands.
+    page.goto(url+'#clubhouse=v2-3333333333337777-405010-0')
+    click('follow')
+    picker.click()
+    expect(followed).to_have_count(3)
+    expect(followed.nth(1)).to_contain_text('Sunday Pilot · #777777')
+    expect(followed.nth(2)).to_contain_text('Sunday Pilot · #337777')
+    expect(followed.nth(1).get_by_role('img')).to_have_accessible_name('Football crest')
+    expect(followed.nth(2).get_by_role('img')).to_have_accessible_name('Beacon crest')
+    scene('twins')
+    page.keyboard.press('Escape')
+    choose('7777777777777777')
+    expect(page.locator('.ch-stat.ch-accent')).to_contain_text('3 of 100')
+    choose('3333333333337777')
+    expect(page.locator('.ch-stat.ch-accent')).to_contain_text('1 of 100')
+    if width==390:
+        lounge=ctx.new_page()
+        lounge.goto(url+'#lounge')
+        other=lounge.locator('[data-house-switch]')
+        expect(other).to_have_attribute('data-current','3333333333337777')
+        choose(blue)
+        expect(other).to_have_attribute('data-current',blue)
+        lounge.close()
     page.goto(url+'#board')
     expect(page.locator('.tile.picked')).to_have_count(0)
     expect(page.locator('.tile')).to_have_count(100)
     assert not errors, errors
     ctx.close()
+    if width==390:
+        guest=browser.new_context(viewport={'width':width,'height':800})
+        guest.add_init_script("""const orig=Storage.prototype.setItem;
+           Storage.prototype.setItem=function(k,v){
+             if(k==='football-squares.clubhouse.v1')throw new Error('Storage disabled')
+             return orig.call(this,k,v)
+           }""")
+        visit=guest.new_page()
+        visit.goto(shared)
+        expect(visit.locator('.ch-step')).to_contain_text('Storage unavailable')
+        visit.locator('[data-house=follow]').click()
+        expect(visit.locator('[data-house-switch]')).to_have_attribute('data-current',own['tag'])
+        visit.locator('[data-house=home]').click()
+        visit.locator('[data-house-switch]').click()
+        expect(visit.locator('[data-house-option="'+own['tag']+'"]')).to_be_visible()
+        assert visit.evaluate('key=>localStorage.getItem(key)',KEY) is None
+        guest.close()
     print('PASS clubhouse',width,flush=True)
 
 if __name__=='__main__':

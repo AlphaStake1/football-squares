@@ -1,6 +1,7 @@
 // All scores and invitations are local, friendly challenges. They convey no authority.
 import { validQuickMode } from './engine.mjs'
 import { profileStore } from './profile-store.mjs'
+import { clubhouseKey } from './clubhouse-state.mjs'
 import { getFixture, matchesFixture, practiceId } from './season-fixtures.mjs'
 import { coachRoster } from './coach-playbook.mjs'
 import { scoringPeriods } from './scoring.mjs'
@@ -424,7 +425,7 @@ export function mountClub(root,{club:c,game,teams,onPlay,onChange,view,extras,on
     else root.innerHTML = html
   }
   render()
-  const sources = new Set([KEY,'football-squares.bank.v2','football-squares.board.v1',
+  const sources = new Set([KEY,clubhouseKey,'football-squares.bank.v2','football-squares.board.v1',
     'football-squares.season.2026.v1','football-squares.studio.v1'])
   root.ownerDocument?.defaultView?.addEventListener('storage', event => {
     if (!sources.has(event.key) && !event.key?.startsWith('football-squares.community.v1.seat.')) return

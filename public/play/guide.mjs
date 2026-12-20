@@ -1,4 +1,5 @@
 import { icon } from './art.mjs';
+import { clubhousePicker } from './clubhouse.mjs';
 import { getRewards, getFavorite } from './season.mjs';
 import { label, matchupName, teams, esc } from './board.mjs';
 import { fmt, estimate, terms } from './pool.mjs';
@@ -45,8 +46,9 @@ export function extras({view,club,boards,rooms,roomsEnabled,rewards,team,balance
       `<span class="eyebrow">Host practice</span><h2>Plan a game night.</h2><p>Try the board calculator or learn to host. Invite rooms require the Netlify game or the local server.</p>
       ${actions(link('host','Practice hosting','primary'))}`}
       <img src="media/crew-phil.webp" alt="OC Phil"></section>
-    <section class="surface panel ch-door"><div><span class="eyebrow">No squares needed</span><h2>Build a club flag</h2>
-      <p>Design a patch with Dali, unlock a pin or decorate a space for friends.</p>
+    <section class="surface panel ch-door"><div><span class="eyebrow">No squares needed</span><h2>Visit a clubhouse</h2>
+      <p>Choose a leader you follow or explore a sample club. Add a patch to the flag and earn a pin.</p>
+      ${clubhousePicker()}
       ${actions(link('clubhouse','Open clubhouse','primary'))}</div>
       <img src="media/crew-dali.webp" alt="Dali Palette"></section>
     <section class="surface panel"><h2>Game night</h2><p>2–4 players on this device. Take turns picking and play all four quarters together.</p>

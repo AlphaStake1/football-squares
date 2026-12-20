@@ -74,7 +74,34 @@
 .fsq-house .ch-route svg,.ch-keepsakes svg {display:block;width:44px;margin:auto}
 .ch-locker {width:100%; display:flex; flex-wrap:wrap; gap:12px;align-items:center;justify-content:space-between}
 .ch-door {display:flex; align-items:center; justify-content:space-between;gap:10px}
-.ch-door img {width:min(40%,160px);object-fit:contain}
+.ch-door>div {min-width:0; flex:1}
+.ch-door img {width:min(32%,150px);object-fit:contain}
+.ch-switch {display:block;position:relative;width:100%;min-width:0;max-width:100%;font:600 14px/1.25 Barlow,Arial,sans-serif;color:#f5f1ea;letter-spacing:normal;text-transform:none;text-align:left}
+.ch-switch[open] {z-index:10}
+.ch-switch summary,.ch-switch .ch-options button {box-sizing:border-box;display:grid;grid-template-columns:38px minmax(0,1fr) 16px;align-items:center;justify-items:start;text-align:left;gap:2px 10px;min-width:0;width:100%;min-height:56px;padding:9px 10px;cursor:pointer;list-style:none;border:1px solid #526b87;border-radius:11px;background:#192c47;color:#f5f1ea;box-shadow:none;margin:0;font:600 14px/1.3 Barlow,Arial,sans-serif;white-space:normal;text-transform:none;letter-spacing:normal}
+.ch-switch summary::-webkit-details-marker {display:none}
+.ch-switch summary .ch-switch-label {grid-column:2/3;grid-row:1;color:#87dfd2;font-size:11px;font-weight:680;letter-spacing:.035em}
+.ch-switch summary .ch-id {grid-row:2;grid-column:2}
+.ch-switch summary .ch-crest,.ch-switch .ch-chevron {grid-row:1/3}
+.ch-switch .ch-chevron {grid-column:3;width:14px;color:#bcd0e4}
+.ch-switch[open] .ch-chevron {transform:rotate(180deg)}
+.ch-switch .ch-id {display:grid;gap:2px;overflow-wrap:anywhere;min-width:0}
+.ch-switch .ch-id strong {font-size:16px;font-weight:760;letter-spacing:0;color:#fffbf1}
+.ch-switch .ch-id small {font-size:13px;font-weight:500;color:#c5d6ea;letter-spacing:0;font-variant-numeric:tabular-nums}
+.ch-switch .ch-crest {display:block;grid-column:1;width:38px;height:38px}
+.ch-switch .ch-options {box-sizing:border-box;position:absolute;top:calc(100% + 5px);left:0;width:100%;max-height:min(360px,52dvh);overflow-y:auto;overscroll-behavior:contain;border-radius:12px;background:#0d192c;border:1px solid #516783;box-shadow:0 14px 28px #060d1d7a;padding:6px}
+.ch-switch .ch-options button {border:1px solid transparent;border-radius:8px;background:transparent;padding:6px 8px}
+.ch-switch .ch-options button[aria-current] {background:#1a3a46;border-color:#398980;color:#96ebdc}
+.ch-switch .ch-group {color:#f1c779;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;padding:9px 8px 4px}
+.ch-switch .ch-options button:hover,.ch-switch summary:hover {background:#263d58;border-color:#ffc57c}
+.ch-switch .ch-options button:focus-visible,.ch-switch summary:focus-visible {outline:3px solid #86e1d2;outline-offset:-3px}
+.fsq-house .ch-switch {flex:1 1 260px;max-width:min(100%,337px)}
+.fsq-house .ch-choices .ch-crest-choice {position:relative;display:flex;flex-direction:column;flex-basis:27%;gap:5px;min-height:70px}
+.fsq-house .ch-crest-choice .ch-crest {width:34px;height:34px}
+.fsq-house .ch-crest-choice[aria-pressed=true]::before {position:absolute;right:6px;top:4px}
+.ch-door .ch-switch {margin-top:12px;max-width:min(100%,330px)}
+.ch-door .ch-switch summary:focus-visible {outline-color:#ffc57c}
+.ch-door:has(.ch-switch[open]) {overflow:visible;position:relative;z-index:5}
 @media(max-width:460px){.ch-door{flex-wrap:wrap}.ch-door img{display:none}}
 .fsq-house .ch-sub {display:flex; align-items:center; flex-wrap:wrap; gap:7px; font-size:13px; color:var(--mist)}
 @container (max-width:720px) {
@@ -85,7 +112,9 @@
   .fsq-house .ch-upnext{padding:14px 18px}
 }
 @container (max-width:470px) {
-  .fsq-house .ch-roles {width:100%}
+  .fsq-house .ch-switch,.fsq-house .ch-roles,.fsq-house .ch-header .ch-row {width:100%;max-width:none}
+  .fsq-house .ch-header .ch-row {gap:6px}
+  .fsq-house .ch-header .ch-row button {flex:auto; padding-inline:7px}
   .fsq-house h1 {font-size:28px}
   .fsq-house .ch-header{gap:11px}
   .fsq-house .ch-step,.fsq-house .ch-header,.fsq-house .ch-room,.fsq-house .ch-upnext{padding-left:13px; padding-right:13px}

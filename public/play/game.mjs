@@ -6,7 +6,7 @@ import { loadClub, recordRoomFinish, recordGame, recordArcade, mountClub, shareG
 import { mountArcade } from './arcade.mjs';
 import { mountSeries, seriesHelp } from './series-view.mjs';
 import { seriesKey } from './series.mjs';
-import { mountHouse } from './clubhouse.mjs';
+import { enableClubMenus, mountHouse } from './clubhouse.mjs';
 import { readPass } from './clubhouse-state.mjs';
 import { mountStudio, hasSignature, getEquipped, listMarkers, markerHTML, recordMarkerUse } from './studio.mjs';
 import { mountSeason, getFavorite, getFixture, getRewards, recordSeason, recordActivity } from './season.mjs';
@@ -634,7 +634,7 @@ function route(initial=false){
     if(readPass(code))return go('clubhouse',code,true);
     history.replaceState(null,'',location.pathname+'#clubhouse');
     go('clubhouse',undefined,true);
-    toast('That flag link is incomplete. Showing your own club.');
+    toast('That flag link is incomplete. Showing your saved selection.');
     return;
   }
   if(/^#studio\/(signature|color|drawing|prompt|animated|gallery|house|onboarding)$/.test(hash))return go('studio',hash.slice(8),true);
@@ -721,8 +721,11 @@ function focusControl(action,id,tile=false){
   const end=getComputedStyle(nav).position==='fixed'?nav.getBoundingClientRect().top:innerHeight;
   if(rect.top<6 || rect.bottom>end-6)target.scrollIntoView({block:'center',inline:'nearest'});
 }
+enableClubMenus();
 document.addEventListener('click',async e=>{
   if(busy)return;
+  const option=e.target.closest('.ch-door [data-house-option]');
+  if(option)return go('clubhouse',option.dataset.houseOption);
   const btn=e.target.closest('button[data-action],button[data-go],button[data-ask]');
   if(!btn)return;
   const {action,id,go:dest,ask:persona}=btn.dataset;

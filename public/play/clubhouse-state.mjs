@@ -1,7 +1,10 @@
 import { profileStore } from './profile-store.mjs'
-import { decoration, emblems, venues } from './clubhouse-art.mjs'
+import { crestNames, decoration, emblems, venues } from './clubhouse-art.mjs'
 
 export const clubNames = ['Harbor Lights','Ridge Runners','Sunday Social','North End','Night Owls','Sunset Crew']
+// Public club aliases are presets. A tag identifies a particular design
+// across copies, independently of its display name and leader alias.
+export const leaders=['Pocket Ace','Northstar','Bluebird','Moonlight','Sunday Pilot','Wild Card','Red Zone','Stargazer']
 export const programs = ['Patch party','Route Recall','One Score Away']
 export const patchNames = ['Star','Bolt','Football']
 export const clubhouseKey = 'football-squares.clubhouse.v1'
@@ -22,22 +25,64 @@ export function passCode(club) {
   const cells = Array.from(club.patches, p=>emblems.indexOf(p))
   if (cells.includes(-1)) return null
   const mask = items.reduce((value,k,i)=>club.extras.includes(k) ? value | (1<<i) : value,0)
-  return 'v1-'+club.name+rooms.indexOf(club.venue)+mask+club.game+'-'+cells.join('')
+  const design=String(club.name)+rooms.indexOf(club.venue)+mask+club.game+'-'+cells.join('')
+  if (club.tag===undefined && club.leader===undefined && club.crest===undefined) return 'v1-'+design
+  if (typeof club.tag!=='string' || !/^[0-9a-f]{16}$/.test(club.tag) || !validIndex(club.leader,leaders) || !validIndex(club.crest,crestNames)) return null
+  return 'v2-'+club.tag+'-'+club.leader+club.crest+design
 }
 
 export function readPass(code) {
-  if (typeof code!=='string' || code.length>108 || !/^v1-[0-5][0-2][0-7][0-2]-[0-2]{0,100}$/.test(code)) return null
-  return {name:+code[3], venue:rooms[+code[4]], extras:items.filter((_,i)=>+code[5] & (1<<i)),
-    game:+code[6], patches:Array.from(code.slice(8),n=>emblems[+n])}
+  if (typeof code!=='string' || code.length>127) return null
+  const match=/^(?:v1-|v2-([0-9a-f]{16})-([0-7])([0-5]))([0-5])([0-2])([0-7])([0-2])-([0-2]{0,100})$/.exec(code)
+  if(!match)return null
+  const [,tag,leader,crest,name,venue,mask,game,cells]=match
+  return { ...(tag?{tag,leader:+leader,crest:+crest}:{}),name:+name, venue:rooms[+venue],
+    extras:items.filter((_,i)=>+mask & (1<<i)),game:+game,patches:Array.from(cells,n=>emblems[+n]) }
 }
 
 export function normalizeHouse(s) {
   const club = readPass(passCode(s?.club)) || freshClub()
   const pins = emblems.filter(k=>Array.isArray(s?.pins) && s.pins.includes(k))
   const archive = Array.isArray(s?.archive) ? [...new Set(s.archive.filter(code=>readPass(code)?.patches.length===100))].slice(0,8) : []
-  return { club, pins, archive }
+  const following=[]
+  const seen=new Set([club.tag])
+  for(const saved of Array.isArray(s?.following)?s.following:[]){
+    const copy=readPass(passCode(saved))
+    if(!copy?.tag || seen.has(copy.tag))continue
+    seen.add(copy.tag)
+    following.push(copy)
+  }
+  const active=following.some(c=>c.tag===s.active)?s.active:'home'
+  return { club, pins, archive, following, active }
 }
 export const houseStore = profileStore(clubhouseKey, normalizeHouse)
+
+// A follow saves the current copy to this device. A different incoming
+// version must be accepted explicitly. A link never grants editing rights.
+export function followClub(save,club,replace=false){
+  const profile=normalizeHouse(save)
+  const copy=readPass(passCode(club))
+  if(!copy?.tag || copy.tag===profile.club.tag)return null
+  const previous=profile.following.find(c=>c.tag===copy.tag)
+  if(previous){
+    if(!replace && passCode(previous)!==passCode(copy))return null
+    profile.following=profile.following.map(c=>c===previous?copy:c)
+  } else profile.following.push(copy)
+  profile.active=copy.tag
+  return profile
+}
+export function unfollowClub(save,tag){
+  const profile=normalizeHouse(save)
+  profile.following=profile.following.filter(c=>c.tag!==tag)
+  if(profile.active===tag)profile.active='home'
+  return profile
+}
+export const sampleClubs=[
+  {...freshClub(),name:1,leader:1,crest:1,tag:'0000000000000001',venue:'film-room',game:1,extras:['pennants'],
+    patches:Array.from({length:32},(_,i)=>emblems[(i+Math.floor(i/7))%3])},
+  {...freshClub(),name:2,leader:2,crest:2,tag:'0000000000000002',venue:'tailgate',game:0,extras:['lights','cup'],
+    patches:Array.from({length:99},(_,i)=>emblems[(i+Math.floor(i/9))%3])},
+]
 
 export function contribute(save, club, patch, visitor=false) {
   const profile = normalizeHouse(save)
@@ -75,6 +120,7 @@ export function eventSheet(club) {
   const count = patches.length
   return [
     clubNames[name]+' · '+venues[venue]+' · '+programs[game],
+    ...(club.tag?['Club leader · '+leaders[club.leader]+' · '+crestNames[club.crest]+' crest · #'+club.tag.slice(-4).toUpperCase()]:[]),
     'Invitation', 'Join our free '+programs[game]+' night. No squares or wallet needed.',
     'At kickoff',play+' Take turns on one device or pass along the newest flag link after each turn.',
     'Postgame',count+' of 100 patches on the flag. '+(count===100?'Celebrate with a copy of the completed flag!':'We have room for '+(100-count)+' more.'),

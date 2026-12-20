@@ -12,12 +12,13 @@ Read the [game guide](../README.md), [feature map](../RESTORATION.md), [Clubhous
 | My boards | Saved single-player games show position IDs, revealed home / away pairs and period hits. Group sessions keep their existing roster. | This view reads one site's browser storage. A different device or host starts separately. |
 | Practice series | Multiple boards can follow one matchup. Each completed lineup gets a fresh draw and the same football scores. Choose Standard or VIP, lower a host limit and rehearse attendance and cutoff. | Four example matchups, one current series per matchup. Sample amounts never debit the ordinary practice balance. Opening another board is manual. |
 | Invite rooms | A fully confirmed player sellout locks automatically. Otherwise the host declares the cutoff. The service assigns remaining seats before drawing. | One board per room. Requires the loopback server or a room-enabled preview. The room lifetime and the host's cutoff action are separate. |
-| Clubhouse | One free activity at a time, a 100-patch flag, three pin designs, saved flags, a leader editor and a copyable event kit. | Local and pass-along play. Links copy a design. Concurrent contributions do not merge. |
+| Clubhouse | Multi-leader dropdown, six selectable crests, a 100-patch flag, free challenges, pins, a leader editor and an event kit. | Follows and independent flags stay on the device. Guest links carry one copy. Concurrent edits stay separate. |
 | Characters | Twelve original borderless portraits lead the coach galleries. OC Phil has clear frames, a lean build and no hat. Older prints remain available. | Art, progress and unlocks have no cash value. Advice runs locally. |
 
 ## Experience decisions to preserve
 
 - Leave the direct route to the board open. Keep the six primary destinations in their current order. Put more activities in Lounge, Locker and More. Avoid compulsory tours, popups and extra sign-up screens.
+- A player may follow multiple Community Board Leaders. Keep the crest, club name, leader alias and short code together wherever a player chooses a club. Duplicate display names are valid. Use the full club identifier for stored copies. A visual mark never grants authority.
 - Treat 01–100 as **positions**. A fine pointer reveals only the hovered ID as a faint watermark. A keyboard or touch player can check IDs in the selection list. Keep accessible square names and arrow navigation.
 - Treat the ten top digits and ten left digits as **score axes**. Top is home and left is away. Each is a permutation of 0–9. Display neither during selection. Never show an open square after revealing the axes.
 - Count confirmed picks per board. Standard allows five and VIP ten, subject to a smaller host limit. Keep the matchup total visible as information. Quick Three and Quick Five are separate short games.
@@ -48,7 +49,8 @@ Run `node tools/local.mjs` from the repository root with Node 22 or later. These
 2. [Run two boards](http://localhost:3000/play/#series). Confirm five, add a simulated crowd to 100 and open board two. Select VIP, set the host limit to three and confirm three. Stop at 98. Reload and check that only board one has digits. Cover at cutoff, play all four quarters, then return to My boards. Expect eight confirmed positions, two sets of pairs, one game score and two practice receipts.
 3. [Check cancellation](http://localhost:3000/play/#series). Pick another matchup, confirm one and fill to 97. Cancel at cutoff. No axes should appear. Return to the first game and verify its results remain intact.
 4. [Make something without entering a board](http://localhost:3000/play/#clubhouse). Add a patch, find the pin in Locker and return. As a club leader, choose a venue, add a trophy, switch to Route Recall and copy the event kit. Open the link in a fresh profile. Finish a turn and confirm the original club stays unchanged.
-5. [Host a room](http://localhost:3000/play/#host). Join from a separate profile. Compare players-only and simulated attendance. Watch the invite close at lock. If quarter calls are on, both players must call or pass. Check the final statement in both profiles before closing.
+5. [Switch clubhouses](http://localhost:3000/play/#lounge). Follow Northstar and Bluebird in the sample list. Change clubs, confirm the flags differ, refresh the page, and unfollow just one leader. Check the picker using only the keyboard. Compare clubs with matching aliases and crests. See the [follow and copy rules](CLUBHOUSE.md#choose-a-leader).
+6. [Host a room](http://localhost:3000/play/#host). Join from a separate profile. Compare players-only and simulated attendance. Watch the invite close at lock. If quarter calls are on, both players must call or pass. Check the final statement in both profiles before closing.
 
 ## Where to edit
 
@@ -70,6 +72,7 @@ Run `node tools/local.mjs` from the repository root with Node 22 or later. These
 | What should happen when attendance is just short? | Compare the clarity of cancel, extend and close wording. Preserve the agreed threshold and hidden digits. |
 | What if a House position wins? | Compare same-board sharing, rollover and a separate reserve. Explain eligibility, rounding, funding and the outcome if there is no next board. |
 | How many boards should open? | Compare manual opening and suggested opening with a cutoff buffer. Show who controls it, how to avoid fragmenting attendance and what happens to an unfinished last board. |
+| How should a follow work across devices? | Decide whether saved club copies can later become synchronized memberships. Explore leader verification, club transfers, private follows, per-club announcements, mute controls and blocking. |
 | Should a flag be live? | Compare passing the latest copy with a shared room, including conflicts, moderation, deletion, accessibility and guest privacy. |
 | What should a leader keep across seasons? | Prototype a permanent room and optional seasonal services. Keep the free visit complete. See the [Clubhouse brief](CLUBHOUSE.md). |
 

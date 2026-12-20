@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { clubFlag, emblems } from '../public/play/clubhouse-art.mjs'
-import { contribute, freshClub, normalizeHouse, passCode, readPass, routeSequence, scoreQuestion, eventSheet } from '../public/play/clubhouse-state.mjs'
+import { clubhousePicker } from '../public/play/clubhouse.mjs'
+import { followClub, unfollowClub, sampleClubs, contribute, freshClub, normalizeHouse, passCode, readPass, routeSequence, scoreQuestion, eventSheet } from '../public/play/clubhouse-state.mjs'
 
 test('a design pass carries preset art and event settings only',()=>{
   const club={ ...freshClub(), venue:'film-room', name:5, game:2, extras:['cup','pennants'], patches:emblems,
@@ -50,6 +51,65 @@ test('100 local turns, a bounded gallery and all three free designs',()=>{
   assert.equal(state.archive.length,8)
   assert.equal(new Set(state.archive).size,8)
   assert.equal(readPass(state.archive[0]).patches.at(-1),'ball')
+})
+
+test('versioned flag links identify a club without exposing any other club or follower data',()=>{
+  const sample={...sampleClubs[1],patches:Array(100).fill('ball')}
+  const code=passCode({...sample, nickname:'sensitive', following:sampleClubs, profile:'private'})
+  assert.equal(code,'v2-0000000000000002-222130-'+'2'.repeat(100))
+  assert.deepEqual(readPass(code),sample)
+  assert.match(eventSheet(sample),/Club leader · Bluebird/)
+  for(const x of [code+'0',code+'\n',code.slice(0,19)+'-9'+code.slice(21),code.replace('0000','AABB'),
+    code.replace('0000','<img'),code.replace('0000',''),code+'#room=private']){
+    assert.equal(readPass(x),null)
+  }
+  for(const x of [{tag:null},{tag:'abc'},{leader:8},{leader:-1},{leader:'0'},{crest:6},{crest:null},{crest:'star'}])assert.equal(passCode({...sample,...x}),null)
+  const old=readPass('v1-1152-1')
+  assert.ok(old)
+  assert.equal(followClub({},old),null)
+  assert.deepEqual(normalizeHouse({club:old}).club,old)
+})
+
+test('following two leaders keeps progress separate even for the same display names',()=>{
+  const a=sampleClubs[0],b={...a,tag:'1111111111111111',patches:['star']}
+  const home={...freshClub(),leader:0,crest:0,tag:'7777777777777777'}
+  const first=followClub({club:home},a)
+  const second=followClub(first,b)
+  assert.equal(first.following.length,1)
+  assert.equal(second.active,b.tag)
+  assert.equal(followClub(second,b).following.length,2)
+  assert.equal(followClub(second,home),null)
+  const picker=clubhousePicker(second)
+  assert.match(picker,/Northstar · #0001/)
+  assert.match(picker,/Northstar · #1111/)
+  assert.match(picker,/aria-label="Summit crest"/)
+  const sameEnd=clubhousePicker(followClub(second,{...b,tag:'3333333333331111'}))
+  assert.match(sameEnd,/Northstar · #111111/)
+  assert.match(sameEnd,/Northstar · #331111/)
+  const played=contribute(second,b,'bolt',true)
+  assert.equal(followClub(played.profile,played.club),null)
+  const saved=followClub(played.profile,played.club,true)
+  assert.deepEqual(saved.following[0],a)
+  assert.deepEqual(saved.following[1].patches,['star','bolt'])
+  assert.deepEqual(saved.club,home)
+  assert.deepEqual(saved.pins,['bolt'])
+  const keep=unfollowClub(saved,a.tag)
+  assert.equal(keep.active,b.tag)
+  assert.deepEqual(keep.following,[played.club])
+  const end=unfollowClub(keep,b.tag)
+  assert.equal(end.active,'home')
+  assert.deepEqual(end.pins,['bolt'])
+  assert.deepEqual(end.club,home)
+})
+
+test('followed list drops invalid or duplicate copies and never silently selects a missing club',()=>{
+  const [a,b]=sampleClubs
+  const dirty={club:a,following:[{},b,null,a,freshClub(),b,{...a,tag:'<bad>'}],active:'bad'}
+  const clean=normalizeHouse(dirty)
+  assert.equal(clean.active,'home')
+  assert.deepEqual(clean.following,[b])
+  assert.deepEqual(normalizeHouse({...dirty,following:'bad'}).following,[])
+  assert.equal(normalizeHouse({...dirty,active:b.tag}).active,b.tag)
 })
 
 test('each challenge has a playable sequence and a consistent score',()=>{

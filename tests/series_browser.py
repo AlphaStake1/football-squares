@@ -50,8 +50,13 @@ def check(browser, url, width, captures=None):
     main.locator('[data-action="help"]').click()
     expect(page.locator("dialog[open]")).to_contain_text("Pick up to 5 squares here")
     page.keyboard.press("Escape")
-    main.locator('[data-room-square="0"]').focus()
+    # WebKit can finish dismissing the native dialog after keyup.
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    first_square=main.locator('[data-room-square="0"]')
+    first_square.focus()
+    expect(first_square).to_be_focused()
     page.keyboard.press("Space")
+    expect(main.locator(".tile.picked")).to_have_count(1)
     for _ in range(5):
         page.keyboard.press("ArrowRight")
         page.keyboard.press("Space")
