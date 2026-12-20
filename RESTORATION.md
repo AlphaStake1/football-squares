@@ -4,6 +4,8 @@ This guide maps the 32 areas identified in the earlier release comparison to the
 
 Legal review is required before any wider release. See the [open playtest decisions](PLAYTEST-REVIEW.md) for operator, contact, age, data handling and dispute questions.
 
+For the current practice updates, start with the [design review tasks](docs/DESIGN-HANDOFF.md) and [Clubhouse guide](docs/CLUBHOUSE.md). The comparison below describes the original restoration and the current practice behavior.
+
 ## Art and identity
 
 | Original area | Where to try it | Current behavior |
@@ -27,7 +29,7 @@ Legal review is required before any wider release. See the [open playtest decisi
 | Multi-game free play | Schedule → Quick pick | Pin a weekly three-game lineup, including a home city when available. My boards retains each active board and the last 12 other completed boards. Free replays have a separate slot. Zoom keeps digits visible and Fit returns to the full grid. |
 | Tiered Quick Pick | Schedule → Compare tiers | Review casual, regular and high-roller options. Change tier on the draft keeps the picks, artwork and draw. A practice entry requires confirmation before credits are recorded. The wallet can recover a locked credit entry after an interrupted save. |
 | Scoring variants | Game log | Inspect direct, reverse, plus five and reverse plus five. Ties split the last share across regulation Q4 and overtime. Quarter calls still compare four scoring intervals. Try an example gives four guided practice answers. |
-| House and community rules | More → How to play | House boards use 95 or 97 seats and a full-pool guarantee. Community boards require 97 and handle unclaimed shares separately. Crowd seats are simulated. |
+| House and community rules | More → How to play | House boards use 95 or 97 seats and a full-pool guarantee. New 10-credit community boards require 98 with up to two House positions. Other community tiers retain 97 and their previous handling of unclaimed shares. Crowd seats are simulated. |
 | Randomness proofs | More → Verify draw | Each new practice game draws digits at lock and one score per advance. Compare the SHA-256 opening fingerprint and replay the final receipt. The guide labels legacy draws. Device owners can replace local data. Shared rooms commit before picks and reveal after the final. |
 
 ## Competition and progression
