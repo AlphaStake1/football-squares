@@ -103,6 +103,10 @@
 .ch-door .ch-switch summary:focus-visible {outline-color:#ffc57c}
 .ch-door:has(.ch-switch[open]) {overflow:visible;position:relative;z-index:5}
 @media(max-width:460px){.ch-door{flex-wrap:wrap}.ch-door img{display:none}}
+.fsq-house [data-house-status] {font-weight:700; color:var(--sun)}
+.fsq-house [data-house-status="live"] {color:var(--sea)}
+.fsq-house [data-house-status]::before {content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:currentColor; margin-right:6px}
+.fsq-house button:disabled,.fsq-house select:disabled {cursor:wait; opacity:.68}
 .fsq-house .ch-sub {display:flex; align-items:center; flex-wrap:wrap; gap:7px; font-size:13px; color:var(--mist)}
 @container (max-width:720px) {
   .fsq-house .ch-cols{grid-template-columns:1fr}

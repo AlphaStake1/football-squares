@@ -1,3 +1,4 @@
+import { isKey, isRoomId } from './room-options.mjs'
 import { profileStore } from './profile-store.mjs'
 import { crestNames, decoration, emblems, venues } from './clubhouse-art.mjs'
 
@@ -7,6 +8,8 @@ export const clubNames = ['Harbor Lights','Ridge Runners','Sunday Social','North
 export const leaders=['Pocket Ace','Northstar','Bluebird','Moonlight','Sunday Pilot','Wild Card','Red Zone','Stargazer']
 export const programs = ['Patch party','Route Recall','One Score Away']
 export const patchNames = ['Star','Bolt','Football']
+export const clubPath='/.netlify/functions/clubhouses'
+export const liveLifetime=7*24*60*60*1000
 export const clubhouseKey = 'football-squares.clubhouse.v1'
 const rooms = Object.keys(venues)
 const items = Object.keys(decoration)
@@ -40,6 +43,23 @@ export function readPass(code) {
     extras:items.filter((_,i)=>+mask & (1<<i)),game:+game,patches:Array.from(cells,n=>emblems[+n]) }
 }
 
+// A live seat stays separate from the club artwork. A copy or downloaded
+// flag can never contain either the invitation or the leader's key.
+export function readSeat(row) {
+  if(!isRoomId(row?.id) || !isKey(row.key))return null
+  const {id,key,manager,rev,round,styleRev,activityRev,previous,expires,code}=row
+  const tag=id.slice(-16)
+  if((manager!==undefined && !isKey(manager)) || expires!==Number(id.slice(0,13))+liveLifetime ||
+    ![rev,round,styleRev,activityRev].every(v=>Number.isSafeInteger(v)&&v>0&&v<=rev) ||
+    readPass(code)?.tag!==tag)return null
+  if(previous!==null){
+    const prior=readPass(previous)
+    if(prior?.tag!==tag || prior.patches.length!==100)return null
+  }
+  return {id,key,...(manager?{manager}:{}),rev,round,styleRev,activityRev,previous,expires,code}
+}
+export const liveSeat=(save,selected)=>save.live.find(s=>selected==='home'?!!s.manager:!s.manager && s.id===selected)
+
 export function normalizeHouse(s) {
   const club = readPass(passCode(s?.club)) || freshClub()
   const pins = emblems.filter(k=>Array.isArray(s?.pins) && s.pins.includes(k))
@@ -52,8 +72,14 @@ export function normalizeHouse(s) {
     seen.add(copy.tag)
     following.push(copy)
   }
-  const active=following.some(c=>c.tag===s.active)?s.active:'home'
-  return { club, pins, archive, following, active }
+  const live=[]
+  for(const row of Array.isArray(s?.live)?s.live:[]){
+    const seat=readSeat(row)
+    if(!seat || live.some(x=>x.id===seat.id || (x.manager && seat.manager)))continue
+    live.push(seat)
+  }
+  const active=following.some(c=>c.tag===s.active)||live.some(x=>!x.manager&&x.id===s.active)?s.active:'home'
+  return { club, pins, archive, following, live, active }
 }
 export const houseStore = profileStore(clubhouseKey, normalizeHouse)
 
@@ -74,6 +100,7 @@ export function followClub(save,club,replace=false){
 export function unfollowClub(save,tag){
   const profile=normalizeHouse(save)
   profile.following=profile.following.filter(c=>c.tag!==tag)
+  profile.live=profile.live.filter(s=>s.id!==tag || s.manager)
   if(profile.active===tag)profile.active='home'
   return profile
 }
@@ -112,7 +139,7 @@ export function routeSequence(index) {
   const second=(first+1+(Math.floor(index/3)%2))%3
   return [emblems[first],emblems[second],emblems[(Math.floor(index/6)+2)%3]]
 }
-export function eventSheet(club) {
+export function eventSheet(club,live=false) {
   const {game,name,patches,venue} = club
   const play = ['Pick a design and add it to our flag.',
     'Study the three symbols, hide the play and repeat the route.',
@@ -122,7 +149,7 @@ export function eventSheet(club) {
     clubNames[name]+' · '+venues[venue]+' · '+programs[game],
     ...(club.tag?['Club leader · '+leaders[club.leader]+' · '+crestNames[club.crest]+' crest · #'+club.tag.slice(-4).toUpperCase()]:[]),
     'Invitation', 'Join our free '+programs[game]+' night. No squares or wallet needed.',
-    'At kickoff',play+' Take turns on one device or pass along the newest flag link after each turn.',
+    'At kickoff',play+(live?' Open the same invitation on each device. Each accepted patch joins our shared flag.':' Take turns on one device or pass along the newest flag link after each turn.'),
     'Postgame',count+' of 100 patches on the flag. '+(count===100?'Celebrate with a copy of the completed flag!':'We have room for '+(100-count)+' more.'),
   ].join('\n')
 }

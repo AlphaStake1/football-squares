@@ -3,7 +3,7 @@ import {
   lockerFragment, change, readLocker, cards
 } from './studio-store.mjs'
 import { icon, options, markerHTML } from './studio-atoms.mjs'
-import { lockerPins } from './clubhouse.mjs'
+import { lockerPins } from './clubhouse-nav.mjs'
 
 export function displayTier(club, s = current()) {
   const earned = earnedTier(club)

@@ -21,17 +21,21 @@ A player can follow several Community Board Leaders. Open **Choose a clubhouse**
 - Try **Ridge Runners** with Northstar and **Sunday Social** with Bluebird in **Explore sample clubs**. Choose **Follow** in each. The samples only move to **Following** after a deliberate choice. The same flow works with a leader's shared flag link.
 - Look for the crest, club name, leader alias and short public club code. Even two identical names and icons remain distinguishable. When the final four code characters coincide, the menu shows more characters. The icon has a text alternative. A different venue or alias keeps the same club code.
 - Followed copies, their separate flags and the most recent saved destination stay in this browser. Pins and the finished-flag gallery travel with the player across clubs on this device. **Unfollow** asks before removing one saved copy. It leaves the other clubs and keepsakes alone.
-- An incoming link opens as a visitor. A previously followed club may have two different copies. Compare them and explicitly choose which design to keep. Historical links without a club code can still be played and passed along. Ask for a fresh link to follow the leader.
-- A crest and code help recognition. Anyone can copy a link. They prove neither identity nor permission to manage a group. Following creates no account, push permission, room seat or automatic sync. Only the player's own local club has the leader editor.
+- An incoming copy opens as a visitor. A previously followed club may have two different copies. Compare them and explicitly choose which design to keep. Historical links without a club code can still be played and passed along. Ask for a fresh link to follow the leader.
+- A crest and code help recognition. Anyone can copy a link. They prove neither identity nor permission to manage a group. Following a saved copy creates no account, push permission, room seat or automatic sync. Only the player's own local club has the leader editor.
 
 ## Run a night in the current build
+
+For one shared room, choose **Go live with your group**, confirm and send the invitation privately. Guests open that link and choose **Follow & enter**. Leader changes and confirmed patches update the same flag for everyone. The invitation works on another device for up to seven days. Reopen it there once. The editor stays in the original browser. See [Live Clubhouses](LIVE-CLUBHOUSES.md) for a two-device test.
+
+For an independent copy, use **Pass the flag** before going live.
 
 1. Open [Clubhouse](http://localhost:3000/play/#clubhouse) after starting the [local game](../README.md). Select **Club leader**. Choose a preset club name, leader alias and one of six original crests. Pick Skybox, Tailgate or Film room. Try string lights, the Founders’ cup and pennants. Compare the room with every decoration removed.
 2. Pick the activity. **Get the event kit** creates ready-to-copy invitation, activity and recap text. The leader sends it themselves. Nothing is scheduled or sent by the game.
 3. Play together on one device or pass along the **latest** flag link after each turn. A visitor can collect a pin and pass the new design along. **My own club** returns to their saved design.
 4. Save a completed flag, open Locker and revisit the gallery. Check that a guest can do this with zero football picks.
 
-The compact link encodes one public club code, preset choices and a sequence of patch designs. It contains no room secret, seat, pick history, free text or member list. Anyone with a copy may continue that version. Two people editing separate copies create two designs. The number of patches is a count of actions, never a verified headcount. A shared, simultaneous canvas would need a different design.
+The compact link encodes one public club code, preset choices and a sequence of patch designs. It contains no room secret, seat, pick history, free text or member list. Anyone with a copy may continue that version. Two people editing separate copies create two designs. The number of patches is a count of actions, never a verified headcount. The live invitation uses its own room identity. It never merges separate copies.
 
 ## What could be worth paying for?
 
@@ -62,7 +66,7 @@ The strongest proposition is continuity. The same place gets richer every season
 | Can a non-player enjoy this? | Ask a first-time visitor to add a patch and find their pin with no coaching. Record completion, any accidental trip to the board, and whether they choose to return within a week. |
 | Can a player find the right leader? | Give two clubs the same name and leader alias. Ask someone to switch by crest, return after a reload, compare a shared update and remove one follow. Repeat with matching crests, using the codes. |
 | Does a leader save work? | Time preparation of two successive events. Count manual steps, missing information and the number of corrections after sharing. |
-| Is the link model understandable? | Have two visitors open the same flag. Ask which copy contains both turns. If they expect live editing, test a shared-room prototype before promising collaboration. |
+| Is the link model understandable? | Have two visitors open a live invitation and then a saved copy. Check whether they can predict which turns everyone will see. |
 | Are upgrades understandable? | Ask what the leader owns, what ends after a season and what a guest can do for free. Compare a one-time room with an organizer service. Avoid simulated purchase pressure. |
 | Does it work at small sizes? | Review 320 and 390 px handsets, keyboard navigation, reduced motion, a wide screen and an across-the-room view. Test focus after each action, tiny pin silhouettes and text contrast. |
 

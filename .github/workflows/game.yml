@@ -39,6 +39,7 @@ jobs:
           python tests/coach-browser.py
           python tests/club_tabs.py
           python tests/clubhouse_browser.py
+          python tests/clubhouses_live_browser.py
           python tests/series_browser.py
           python tests/community.browser.py
           python tests/community-quota.browser.py

@@ -1,9 +1,12 @@
 import { badge, clubFlag, crestIcon, crestNames, decoration, emblems, motif, ornaments, venues } from './clubhouse-art.mjs'
+import { clubhousePicker } from './clubhouse-nav.mjs'
+import { acceptSeat, forgetSeat, invitation, readInvite, requestClub, watchClub } from './live-club.mjs'
+export { clubhousePicker }
 import { randomHex } from './proof.mjs'
 import {
   followClub, unfollowClub, leaders, sampleClubs,
   clubhouseKey, clubNames, contribute, eventSheet, freshClub, houseStore, passCode,
-  patchNames, programs, readPass, routeSequence, scoreQuestion,
+  patchNames, programs, readPass, routeSequence, scoreQuestion, liveSeat,
 } from './clubhouse-state.mjs'
 
 const title = key => patchNames[emblems.indexOf(key)]
@@ -17,83 +20,6 @@ const select = (key,label,options,index) => `<label class="ch-section"><span cla
   <select data-house-setting="${key}">${options.map((value,i)=>'<option '+(i===index?'selected':'')+'>'+value+'</option>').join('')}</select></label>`
 
 const clubLabel = c => clubNames[c.name]+(c.tag?' · '+leaders[c.leader]:'')
-function clubMenu(current,groups){
-  const clubs=groups.flatMap(g=>g.items)
-  const row=item=>{
-    const {club,subtitle}=item
-    let n=4
-    if(club.tag){
-      while(n<16 && clubs.some(({club:c})=>c.tag && c.tag!==club.tag && c.tag.slice(-n)===club.tag.slice(-n)))n+=2
-    }
-    const code=club.tag?' · #'+club.tag.slice(-n).toUpperCase():''
-    return crestIcon(club.crest??club.name)+'<span class="ch-id"><strong>'+clubNames[club.name]+
-      '</strong><small>'+subtitle+code+'</small></span>'
-  }
-  const chosen=clubs.find(item=>item.key===current)
-  return `<details class="ch-switch"><summary data-house-switch data-house-setting="switch" data-current="${current}">
-    <span class="ch-switch-label">Choose a clubhouse</span>${row(chosen)}
-    <svg viewBox="0 0 16 12" aria-hidden="true" class="ch-chevron"><path d="m2 3 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-    </summary><div class="ch-options">
-    ${groups.filter(g=>g.items.length).map(({label,items})=>`<div role="group" aria-label="${label}">
-      <div class="ch-group">${label}</div>
-      ${items.map(item=>`<button type="button" data-house-option="${item.key}" ${item.key===current?'aria-current="true"':''}>
-      ${row(item)}${item.key===current?'<span aria-hidden="true">✓</span>':''}</button>`).join('')}
-    </div>`).join('')}</div></details>`
-}
-
-// Native disclosure with real buttons. Tab works with no focus trap.
-function menuKeys(e){
-  const menu=e.target.closest('.ch-switch')
-  if(!menu)return
-  const trigger=menu.querySelector('summary')
-  if(e.key==='Escape' && menu.open){
-    e.preventDefault();menu.open=false;trigger.focus();return
-  }
-  if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return
-  e.preventDefault()
-  const options=[...menu.querySelectorAll('[data-house-option]')]
-  const i=options.indexOf(e.target)
-  const next=e.key==='Home'?0:e.key==='End'?options.length-1:
-    e.key==='ArrowDown'?(i+1)%options.length:i<=0?options.length-1:i-1
-  menu.open=true
-  options[next].focus()
-}
-
-export function enableClubMenus(){
-  function outside(e){
-    for(const menu of document.querySelectorAll('.ch-switch[open]')){
-      // WebKit can focus the enclosing main between pointerdown and click.
-      // Keep the option visible through that focus change.
-      if(e.type==='focusin' && e.target.contains(menu))continue
-      if(!menu.contains(e.target))menu.open=false
-    }
-  }
-  document.addEventListener('click',outside)
-  document.addEventListener('focusin',outside)
-  document.addEventListener('keydown',menuKeys)
-}
-
-export function clubhousePicker(profile=houseStore.read(),selected=profile.active,visitor=null) {
-  const following=profile.following
-  const examples=sampleClubs.filter(c=>c.tag!==visitor?.tag && !following.some(f=>f.tag===c.tag))
-  const entry=c=>({key:c.tag,club:c,subtitle:leaders[c.leader]})
-  return clubMenu(visitor?'visit':selected,[
-    {label:'Visiting',items:visitor?[{key:'visit',club:visitor,subtitle:visitor.tag?leaders[visitor.leader]:'Shared flag'}]:[]},
-    {label:'Following',items:following.map(entry)},
-    {label:'My clubhouse',items:[{key:'home',club:profile.club,subtitle:'My club'+(profile.club.tag?' · '+leaders[profile.club.leader]:'')}]},
-    {label:'Explore sample clubs',items:examples.map(entry)},
-  ])
-}
-
-export function lockerPins() {
-  const {pins,archive}=houseStore.read()
-  return `<div class="ch-locker">
-    <div><h2>Clubhouse pins</h2><p>${pins.length} of 3 designs · ${archive.length} finished flags on this device</p></div>
-    <div class="ch-keepsakes">${pins.map(k=>'<span aria-label="'+title(k)+'" role="img">'+badge(k)+'</span>').join('')}</div>
-    <button type="button" class="st-btn" data-go="clubhouse">${pins.length?'Visit clubhouse':'Make a free patch'}</button>
-  </div>`
-}
-
 function artDownload(club) {
   // This SVG is built entirely from preset shapes with no user text or links.
   const source=clubFlag(club.patches).replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" width="928" height="1120" ')
@@ -103,25 +29,31 @@ function artDownload(club) {
   setTimeout(()=>URL.revokeObjectURL(url),30000)
 }
 
-export function mountHouse(root,{pass,toast}) {
+export function mountHouse(root,{pass,toast,liveEnabled=false}) {
   const controller=new AbortController(), opts={signal:controller.signal}
   let state=houseStore.read()
   if (!state.club.tag) {
-    // Upgrade an existing home club in place, keeping its original artwork.
     houseStore.write({...state,club:{...state.club,tag:randomHex(8),leader:0,crest:0}})
     state=houseStore.read()
   }
-  let visitor=readPass(pass), selected=state.active, club
+  let visitor=readPass(pass), selected=state.active, club, seat, turnAt
   let role='member', patch='bolt', step='start', detail='', route=[], message=''
+  let status='', working=false, incoming=null, pending=null
   const mine=()=>!visitor && selected==='home'
   const followed=(save,id)=>save.following.find(c=>c.tag===id)
   const saved=save=>selected==='home'?save.club:followed(save,selected)
-  const refresh=()=>{step='start';route=[];detail='';message=''}
+  const refresh=()=>{step='start';turnAt=undefined;route=[];detail='';message=''}
+  const watch=watchClub({getSeat:()=>seat,onUpdate:receive,onStatus:connection,signal:controller.signal})
+
   function sync(){
     state=houseStore.read()
-    club=visitor || saved(state)
+    seat=visitor?null:liveSeat(state,selected)
+    club=visitor || (seat?readPass(seat.code):saved(state))
     if(!club){
-      selected='home';club=state.club;role='member'
+      selected='home'
+      seat=liveSeat(state,selected)
+      club=seat?readPass(seat.code):state.club
+      role='member'
     }
   }
   function write(next){
@@ -132,6 +64,7 @@ export function mountHouse(root,{pass,toast}) {
     const latest=houseStore.read()
     if(id==='visit')return
     refresh()
+    incoming=null
     role='member'
     const example=sampleClubs.find(c=>c.tag===id)
     if(example && !followed(latest,id)){
@@ -139,24 +72,213 @@ export function mountHouse(root,{pass,toast}) {
       sync()
     }else{
       visitor=null
-      selected=followed(latest,id)?id:'home'
+      selected=followed(latest,id)||liveSeat(latest,id)?id:'home'
       if(selected!==id)message='That saved club is no longer available. You’re back in your own club.'
       if(latest.active!==selected)write({...latest,active:selected})
       else sync()
     }
     if(location.hash!=='#clubhouse')history.replaceState(null,'',location.pathname+location.search+'#clubhouse')
+    observe()
   }
   function ready() {
     const latest=houseStore.read()
-    if (visitor || passCode(saved(latest))===passCode(club)) {state=latest;return true}
-    sync(); refresh(); message='Another tab updated the flag. Review the new version and try again.'
+    if (visitor || (!liveSeat(latest,selected) && passCode(saved(latest))===passCode(club))) {state=latest;return true}
+    sync(); refresh(); observe(); message='Another tab updated the flag. Review the new version and try again.'
     render(); return false
   }
   function update(values){
-    if(!mine() || !ready()) return false
+    if(!mine())return false
+    if(seat){
+      if(Object.hasOwn(values,'patches'))send('next',{round:seat.round},'member')
+      else send('style',{styleRev:seat.styleRev,code:passCode({...club,...values})},
+        document.activeElement?.dataset.houseSetting || document.activeElement?.dataset.house)
+      return false
+    }
+    if(!ready())return false
     write({...state,club:{...club,...values}})
     refresh()
     return true
+  }
+
+  // An uncertain response can be retried in this tab, even after a reload.
+  // Only the operation and preset choices are recorded, never a credential.
+  const turnKey=id=>'football-squares.club-turn.'+id
+  function remember(id,turn){
+    pending=turn?{...turn,room:id}:null
+    try{
+      if(turn)sessionStorage.setItem(turnKey(id),JSON.stringify(turn))
+      else sessionStorage.removeItem(turnKey(id))
+    }catch{ /* The retry still works while the page is open. */ }
+  }
+  function observe(confirmed=false){
+    status=''
+    if(!seat || pending?.room!==seat.id)pending=null
+    if(seat){
+      try{
+        const turn=JSON.parse(sessionStorage.getItem(turnKey(seat.id)))
+        if(turn && typeof turn.op==='string' && /^[0-9a-f]{32}$/.test(turn.op) && emblems.includes(turn.emblem))
+          pending={op:turn.op,round:turn.round,emblem:turn.emblem,activityRev:turn.activityRev,position:turn.position,answer:turn.answer,room:seat.id}
+      }catch{ /* Nothing to resume. */ }
+    }
+    watch.select(liveEnabled && seat?.id,confirmed)
+  }
+  function connection(next,old){
+    if(next==='closed'){
+      if(old?.id!==seat?.id)return
+      remember(old.id,null)
+      write(forgetSeat(houseStore.read(),old.id))
+      choose('home')
+      message='That live club closed or expired. You’re back in your own club. Your saved pins are still here.'
+      render('switch')
+      return
+    }
+    status=next
+    const indicator=root.querySelector('[data-house-status]')
+    if(indicator){
+      indicator.dataset.houseStatus=status
+      indicator.textContent=connectionText()
+    }
+  }
+  function connectionText(){
+    if(!liveEnabled)return 'Offline copy'
+    if(status==='live')return 'Live · Flag '+seat.round
+    return status==='retry'?'Reconnecting · last saved flag':'Connecting…'
+  }
+  function receive(result,old){
+    const next=acceptSeat(houseStore.read(),result)
+    if(!next || old.id!==seat?.id)return
+    write(next)
+    changed(old)
+  }
+  function changed(old){
+    if(!seat || old?.id!==seat.id){
+      refresh();observe();role='member'
+    }else if(old.round!==seat.round || old.activityRev!==seat.activityRev){
+      refresh()
+      message=old.round!==seat.round?'A new flag is open.':'The leader changed the activity.'
+    }else if(old.styleRev===seat.styleRev && club.patches.length<99 && !detail){
+      // Preserve the in-progress challenge, pointer target, open picker and
+      // keyboard focus while another player fills a spot.
+      const n=club.patches.length
+      root.querySelector('.ch-flag').innerHTML=clubFlag(club.patches)
+      root.querySelector('.ch-stat.ch-accent').textContent=n+' of 100 patches'
+      root.querySelector('.ch-meter div').style.width=n+'%'
+      return
+    }
+    render(null,true)
+  }
+  function lock(value){
+    working=value
+    root.setAttribute('aria-busy',String(value))
+    for(const el of root.querySelectorAll('[data-house], [data-house-option], select'))el.disabled=value
+  }
+  async function send(action,fields={},focus){
+    if(working || (action!=='start' && !seat))return
+    if(!liveEnabled){
+      message='Reopen the invitation on the original site to update this flag.'
+      render()
+      return
+    }
+    const target=seat
+    watch.pause()
+    lock(true)
+    if(action==='patch')remember(target.id,fields)
+    root.querySelector('.ch-result').textContent=action==='patch'?'Adding your patch…':'Saving…'
+    let confirmed=false
+    try{
+      const response=await requestClub(action,target,fields,controller.signal)
+      if(controller.signal.aborted)return
+      confirmed=true
+      if(action==='end'){
+        remember(target.id,null)
+        write(forgetSeat(houseStore.read(),target.id))
+        role='member';refresh()
+        message='Live club closed. A local copy stays in your clubhouse.'
+      }else{
+        const next=acceptSeat(houseStore.read(),response,action==='start')
+        if(!next)throw new Error('This club changed in another tab. Reopen it to continue.')
+        if(action==='patch')remember(target.id,null)
+        write(next)
+        refresh()
+        if(action==='start'){
+          detail='share'
+          message='Your live club is open. Share this invitation with your group.'
+        }else if(action==='patch'){
+          const result=response.receipt
+          patch=result.emblem
+          if(result.round===seat.round)step='saved'
+          message=title(patch)+' confirmed · Patch '+result.number+' of 100 on flag '+result.round+'.'
+          focus=club.patches.length===100?'download':step==='saved'?'repeat':'switch'
+        }else if(action==='next'){
+          role='member'
+          message='New flag. The last one is in your gallery.'
+        }else message='Club updated for everyone.'
+      }
+    }catch(error){
+      if(controller.signal.aborted)return
+      if(error.status===404 && target)return connection('closed',target)
+      if(action==='patch' && [400,403,409].includes(error.status)){
+        remember(target.id,null)
+        refresh()
+      }
+      message=error.message
+      if(action==='patch' && pending)focus='retry'
+      else if(error.status===409)focus='switch'
+    }finally{
+      if(!controller.signal.aborted){
+        lock(false)
+        observe(confirmed)
+        render(focus)
+      }
+    }
+  }
+  function enter(){
+    const next=acceptSeat(houseStore.read(),incoming,true)
+    if(!next){
+      toast('Unable to save that invitation. Ask the leader for a new one.')
+      return
+    }
+    houseStore.write(next)
+    choose(next.active)
+    observe(true)
+    message='You’re in the live club. Every confirmed patch goes on the same flag.'
+    render('switch')
+  }
+  async function visit(fragment){
+    watch.pause()
+    const credentials=readInvite(fragment)
+    root.innerHTML='<p role="status">Checking the live invitation…</p>'
+    try{
+      if(!liveEnabled || !credentials)throw new Error('Open the complete live invitation on the original site.')
+      incoming=await requestClub('sync',credentials,{},controller.signal)
+      if(controller.signal.aborted)return
+      if(houseStore.read().live.some(item=>item.id===credentials.id && item.key===credentials.key))return enter()
+      visitor=readPass(incoming.seat.code)
+      sync()
+      detail='join'
+      render('join')
+    }catch(error){
+      if(controller.signal.aborted)return
+      choose('home')
+      message=error.message
+      render()
+    }
+  }
+  const closes=entry=>new Date(entry.expires).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+  function liveAction(){
+    if(detail==='join')return head('Live invitation','Join '+clubNames[club.name]+'?')+
+      '<p class="ch-soft">'+leaders[club.leader]+' · '+crestNames[club.crest]+' crest · #'+club.tag.slice(-4).toUpperCase()+
+      '</p><p class="ch-soft">Follow on this browser and add to one shared flag. Open this same invitation on another device to join there. Pins stay on each device.</p>'+
+      '<p class="ch-caption">Anyone with the invitation can participate until '+closes(incoming.seat)+' or until the leader closes the club.</p>'+
+      primary('join','Follow &amp; enter')+button('home','My own club')
+    if(detail==='open')return head('Free · Seven days','Share one live flag')+
+      '<p class="ch-soft">Start with your current room and '+club.patches.length+' patches. Anyone with your invitation can see the room and add patches from their own device.</p>'+
+      '<p class="ch-soft">Only this browser can change settings or end the session. Keep its site data. The shared service saves preset club details, flag designs and turn receipts for this activity.</p>'+
+      '<p class="ch-caption">Older flag links stay separate. Send your group the new invitation once. You can close the room early.</p>'+
+      primary('start','Start live clubhouse')+button('cancel','Keep it on this device')
+    return head('Club leader','Close the live club?')+
+      '<p class="ch-soft">This ends access for everyone using this invitation. Your last saved design stays on this device. Pins and saved flags stay in each person’s locker.</p>'+
+      primary('cancel','Stay live')+button('end','Close for everyone')
   }
   function follow(replace){
     if(!visitor)return
@@ -177,15 +299,18 @@ export function mountHouse(root,{pass,toast}) {
   }
   function mission(){
     const n=club.patches.length
+    if(pending && seat)return head('Awaiting confirmation','Check your '+title(pending.emblem).toLowerCase()+' patch')+
+      '<p class="ch-soft">We lost the reply. Retry the same turn to confirm its place without adding it twice.</p>'+primary('retry','Check this patch')
     if (step==='saved') return `${head('Pin saved · This device',n===100?'The flag is complete!':'Your patch is on the flag')}
       <div class="ch-post">${badge(patch)}<div class="ch-ticket"><strong>${title(patch)} pin</strong>
       <span class="ch-soft">${state.pins.length} of 3 designs in your locker</span></div></div>
-      <p class="ch-soft">${n===100?'A copy is in your local gallery.':'Pass the device for another turn or share the latest flag.'}</p>
+      <p class="ch-soft">${n===100?'A copy is in your local gallery.':seat?'Everyone with this invitation sees the same flag.':'Pass the device for another turn or share the latest flag.'}</p>
       ${n===100 ? primary('download','Save the flag') : primary('repeat','Next turn')}`
     if(n===100) return head('All 100 patches','Your club made it!')+
       '<p class="ch-soft">Save this flag or pass the finished design to a friend.</p>'+primary('download','Save the flag')
+    turnAt??=n
     if (club.game===1 && step!=='earned') {
-      const seq=routeSequence(n)
+      const seq=routeSequence(turnAt)
       return head('OC Phil · Route Recall','Remember the play')+
         (step==='repeat'?choices('Repeat the symbols in order',emblems.map(k=>button('route-'+k,motif(k)+title(k))).join(''),true)+
         '<p class="ch-soft">'+route.length+' of 3 correct</p>'+button('study','Show the play again'):
@@ -193,7 +318,7 @@ export function mountHouse(root,{pass,toast}) {
         seq.map(k=>'<span>'+motif(k)+title(k)+'</span>').join('')+'</div>'+primary('hide','Hide the play'))
     }
     if (club.game===2 && step!=='earned'){
-      const q=scoreQuestion(n)
+      const q=scoreQuestion(turnAt)
       return head('Coach B · One Score Away','Who leads next?')+
         `<p class="ch-soft">Home ${q.home} · Away ${q.away}. Away scores ${q.points}.</p>`+
         choices('Choose the new leader',['Home','Tie','Away'].map((t,i)=>button('answer-'+i,t)).join(''))
@@ -203,26 +328,29 @@ export function mountHouse(root,{pass,toast}) {
       choices('Your patch',emblems.map(k=>button(k,motif(k)+title(k),patch===k)).join(''),true)+primary('add','Add my patch')
   }
   function studio(){
-    return head('Club leader · Saved here','Make it yours')+
+    return head(seat?'Club leader · Shared':'Club leader · Saved here','Make it yours')+
+      (liveEnabled && !seat?button('open','Go live with your group'):'')+
       select('name','Club name',clubNames,club.name)+
       select('alias','Leader alias',leaders,club.leader)+
       choices('Club crest',crestNames.map((label,i)=>button('crest-'+i,crestIcon(i)+label,club.crest===i,'ch-crest-choice')).join(''))+
       choices('Venue',Object.entries(venues).map(([key,text])=>button(key,text,club.venue===key)).join(''))+
       choices('Decorations',Object.entries(decoration).map(([key,text])=>button(key,text,club.extras.includes(key))).join(''))+
       select('game','Activity',programs,club.game)+
-      '<p class="ch-caption">Settings apply to the next turn. Older links keep their original design.</p>'+
+      '<p class="ch-caption">'+(seat?'Everyone in this live room sees your changes. Changing the activity resets unfinished challenges.':'Settings apply to the next turn. Older links keep their original design.')+'</p>'+
       primary('event','Get the event kit')+
-      (club.patches.length===100?button('new','Start a new flag'):'')
+      (club.patches.length===100?button('new','Start a new flag'):'')+
+      (seat?button('close','Close live club'):'')
   }
   function share(){
-    // Only the path and the compact public design can leave the device.
-    const url=location.origin+location.pathname+'#clubhouse='+passCode(club)
+    const url=seat?invitation(seat):location.origin+location.pathname+'#clubhouse='+passCode(club)
     const isKit=detail==='event'
-    return head(isKit?'Club leader':'Club flag',isKit?'Game night kit':'Pass the flag')+
+    const tip=seat?'Anyone with this invitation can view the room and add to the same flag. Share it privately. Leader controls stay on the original browser.':
+      'This link shares the club design, event and flag'+(club.tag?', plus the crest, leader alias and public club code':'')+'. Pass the newest link after each turn. Copies don’t sync.'
+    return head(isKit?'Club leader':seat?'One shared flag':'Club flag',isKit?'Game night kit':seat?'Invite your group':'Pass the flag')+
       (isKit?'<p class="ch-soft">Ready-to-copy invitation, activity and recap.</p>':'')+
-      '<p class="ch-soft">This link shares the club design, event and flag' +(club.tag?', plus the crest, leader alias and public club code':'')+'. Pass the newest link after each turn. Copies don’t sync.</p>'+
-      '<label class="ch-section"><span class="ch-section-label">'+(isKit?'Run sheet & link':'Clubhouse link')+'</span><textarea data-house-copy rows="'+(isKit?'8':'3')+'" readonly>'+ (isKit?eventSheet(club)+'\n':'') +url+'</textarea></label>'+
-      primary('copy',isKit?'Copy kit and link':'Copy link')+button('back','Back')
+      '<p class="ch-soft">'+tip+'</p>'+
+      '<label class="ch-section"><span class="ch-section-label">'+(isKit?'Run sheet & link':seat?'Live invitation':'Clubhouse link')+'</span><textarea data-house-copy rows="'+(isKit?'8':'3')+'" readonly>'+ (isKit?eventSheet(club,!!seat)+'\n':'') +url+'</textarea></label>'+
+      primary('copy',isKit?'Copy kit and link':seat?'Copy invitation':'Copy link')+button('back','Back')
   }
   function archive(){
     return head('Local gallery','Finished flags')+
@@ -235,7 +363,7 @@ export function mountHouse(root,{pass,toast}) {
   function confirmChange(){
     const label=c=>clubLabel(c)+' · '+crestNames[c.crest]+' · #'+c.tag.slice(-4).toUpperCase()
     if(detail==='forget')return head('Following · This device','Unfollow '+leaders[club.leader]+'?')+
-      '<p class="ch-soft">This removes your saved copy of '+label(club)+'. Your pins, completed flags and other clubs stay on this device.</p>'+
+      '<p class="ch-soft">'+(seat?'This removes this live invitation from your list. You can return with the same link while the club is open.':'This removes your saved copy of '+label(club)+'.')+' Your pins, completed flags and other clubs stay on this device.</p>'+
       primary('cancel','Keep following')+button('unfollow','Unfollow')
     const prior=followed(state,club.tag)
     return head('Another copy','Which flag do you want to keep?')+
@@ -244,20 +372,25 @@ export function mountHouse(root,{pass,toast}) {
       '<p class="ch-caption">Replacing your saved copy discards its current flag and settings. Separate copies don’t merge.</p>'+
       primary('saved','Open saved copy')+button('replace','Replace with shared copy')+button('cancel','Keep visiting')
   }
-  function render(focus){
+  function render(focus,background=false){
+    const menu=root.querySelector('.ch-switch')
+    const wasOpen=background && menu?.open
+    const scroll=wasOpen?menu.querySelector('.ch-options').scrollTop:0
+    const active=background && root.contains(document.activeElement)?document.activeElement:null
+    const pos=active?.matches('textarea')?[active.selectionStart,active.selectionEnd]:null
     const n=club.patches.length
     const tools=mine() && role==='leader'
     const prior=visitor && followed(state,club.tag)
-    const canFollow=visitor && club.tag && club.tag!==state.club.tag
+    const canFollow=!incoming && visitor && club.tag && club.tag!==state.club.tag
     const sample=sampleClubs.some(c=>c.tag===club.tag) && !location.hash.startsWith('#clubhouse=')
-    const status=visitor?(sample?'Sample club · Visiting':'Shared copy · temporary'):mine()?'Clubhouse · This device':'Following · This device'
-    const text = detail==='gallery' ? archive() : ['forget','replace'].includes(detail) ? confirmChange() : detail ? share() : tools ? studio() : mission()
+    const context=seat?'<span data-house-status="'+status+'">'+connectionText()+'</span>':incoming?'Live invitation':visitor?(sample?'Sample club · Visiting':'Shared copy · temporary'):mine()?'Clubhouse · This device':'Following · This device'
+    const text = ['join','open','close'].includes(detail)?liveAction():detail==='gallery' ? archive() : ['forget','replace'].includes(detail) ? confirmChange() : detail ? share() : tools ? studio() : mission()
     const content = `<section class="fsq-house" aria-label="Clubhouse">
       <header class="ch-header">
         <div class="ch-sub"><button class="ch-return" type="button" data-go="lounge">← Lounge</button>
-        <span>${status}</span></div>
+        <span>${context}</span></div>
         ${clubhousePicker(state,selected,visitor)}
-        ${mine()?`<div class="ch-roles" role="group" aria-label="Clubhouse tools">
+        ${incoming?'':mine()?`<div class="ch-roles" role="group" aria-label="Clubhouse tools">
           ${button('member','Member',!tools)}${button('leader','Club leader',tools)}
         </div>`:`<div class="ch-row">
           ${canFollow?primary('follow',prior?(passCode(prior)===passCode(club)?'Open saved copy':'Compare copies'):'Follow '+leaders[club.leader]):''}
@@ -275,13 +408,15 @@ export function mountHouse(root,{pass,toast}) {
             <img class="ch-artist" src="media/crew-${['dali','phil','b'][club.game]}.webp" alt="${['Dali Palette','OC Phil','Coach B'][club.game]}">
             ${n===100 ? '<div class="ch-pin">'+badge(club.patches.at(-1))+'</div>' : ''}
           </figure>
-          <div><div class="ch-line"><span class="ch-stat">Club flag</span><span class="ch-stat ch-accent">${n} of 100 patches</span></div>
+          <div><div class="ch-line"><span class="ch-stat">${seat?'Shared flag':'Club flag'}</span><span class="ch-stat ch-accent" aria-live="polite">${n} of 100 patches</span></div>
           <div class="ch-meter"><div style="width:${n}%"></div></div></div>
         </div>
         <div class="ch-step">${text}
           <div class="ch-result" role="status" aria-live="polite"></div>
-          ${!detail?'<div class="ch-deck">'+button('share','Pass the flag')+'<span class="ch-caption">Free activity · No square or wallet needed</span></div>':''}
-          ${!mine()?`<p class="ch-caption">${canFollow?(prior?'Open your saved copy or compare changes from this visit.':'Follow to save this clubhouse on this device.'):visitor?'Pass the updated flag before leaving. Your own club stays the same.':'Your flag is saved on this device.'} Links share separate copies. Updates don’t sync.</p>`:''}
+          ${!detail?'<div class="ch-deck">'+(mine() && liveEnabled && !seat && !tools?button('open','Go live with your group'):'')+
+            button('share',seat?'Invite to this flag':'Pass the flag')+
+            '<span class="ch-caption">'+(seat?'Live until '+closes(seat)+' · Pins stay on this device.':'Free activity · No square or wallet needed')+'</span></div>':''}
+          ${!mine() && !seat && !incoming?`<p class="ch-caption">${canFollow?(prior?'Open your saved copy or compare changes from this visit.':'Follow to save this clubhouse on this device.'):visitor?'Pass the updated flag before leaving. Your own club stays the same.':'Your flag is saved on this device.'} Copies update independently.${liveEnabled?' Ask the leader for a live invitation to share one flag.':''}</p>`:''}
           ${houseStore.temporary()?'<p class="ch-caption">Storage unavailable. Changes last for this tab only.</p>':''}
         </div>
       </div>
@@ -291,6 +426,18 @@ export function mountHouse(root,{pass,toast}) {
     </section>`
     root.innerHTML=content
     root.querySelector('.ch-result').textContent=message
+    if(working)lock(true)
+    if(wasOpen){
+      root.querySelector('.ch-switch').open=true
+      root.querySelector('.ch-options').scrollTop=scroll
+    }
+    if(active){
+      const id=active.dataset
+      const same=[...root.querySelectorAll('button,summary,textarea,select')].find(el=>
+        ['house','houseOption','houseSetting','houseCopy'].some(k=>id[k]!==undefined&&id[k]===el.dataset[k]))
+      same?.focus({preventScroll:true})
+      if(pos)same?.setSelectionRange(...pos)
+    }
     if (focus) {
       const control=root.querySelector('[data-house="'+focus+'"],[data-house-setting="'+focus+'"]')
       control?.focus({preventScroll:true})
@@ -305,7 +452,7 @@ export function mountHouse(root,{pass,toast}) {
     if (key==='hide'){step='repeat';route=[];return 'route-star'}
     if (key==='study'){refresh();return 'hide'}
     if (key.startsWith('route-')) {
-      if (routeSequence(club.patches.length)[route.length]!==key.slice(6)) {
+      if (routeSequence(turnAt)[route.length]!==key.slice(6)) {
         refresh(); message='Take another look at the play and try again.';return 'hide'
       }
       route.push(key.slice(6))
@@ -313,11 +460,16 @@ export function mountHouse(root,{pass,toast}) {
       step='earned'; message='Three for three. Choose a patch.';return patch
     }
     if (key.startsWith('answer-')){
-      const q=scoreQuestion(club.patches.length)
+      const q=scoreQuestion(turnAt)
       if (+key.at(-1)!==q.answer) { message='Try adding the points to the away score.';return key }
       step='earned';message='Correct. Home '+q.home+' · Away '+q.final+'.';return patch
     }
     if (key==='add' && (club.game===0 || step==='earned') && step!=='saved'){
+      if(seat){
+        const answer=club.game===1?route.join('-'):club.game===2?scoreQuestion(turnAt).answer:undefined
+        send('patch',{op:randomHex(16),round:seat.round,activityRev:seat.activityRev,emblem:patch,position:turnAt,answer})
+        return null
+      }
       if (!ready()) return null
       const result=contribute(state,club,patch,!mine())
       if (!result) return null
@@ -335,6 +487,7 @@ export function mountHouse(root,{pass,toast}) {
     if(role==='leader' && ['game','name','alias'].includes(key) && update({[key==='alias'?'leader':key]:e.target.selectedIndex}))render(key)
   },opts)
   root.addEventListener('click',async e=>{
+    if(working)return
     const option=e.target.closest('[data-house-option]')
     if(option){
       if(option.hasAttribute('aria-current')){
@@ -349,6 +502,13 @@ export function mountHouse(root,{pass,toast}) {
     const key=btn.dataset.house
     let focus=key
     message=''
+    if(key==='join' && incoming)return enter()
+    if(key==='start' && detail==='open' && mine() && !seat){
+      if(ready())send('start',{code:passCode(club)},'copy')
+      return
+    }
+    if(key==='end' && detail==='close' && mine() && seat)return send('end',{},'switch')
+    if(key==='retry' && pending && seat)return send('patch',pending)
     if (key==='copy'){
       const box=root.querySelector('[data-house-copy]')
       box.select()
@@ -362,6 +522,8 @@ export function mountHouse(root,{pass,toast}) {
       return
     }
     if(key==='home'){choose('home');focus='switch'}
+    else if(key==='open' && mine() && !seat){detail='open';focus='start'}
+    else if(key==='close' && mine() && seat){detail='close';focus='cancel'}
     else if(key==='follow' || key==='replace'){
       follow(key==='replace' && detail==='replace')
       focus=detail==='replace'?'saved':'switch'
@@ -369,11 +531,12 @@ export function mountHouse(root,{pass,toast}) {
     else if(key==='saved'){choose(club.tag);focus='switch'}
     else if(key==='forget'){detail='forget';focus='cancel'}
     else if(key==='unfollow' && detail==='forget' && !mine() && !visitor){
-      if(!ready())return
-      write(unfollowClub(state,selected))
+      if(!seat && !ready())return
+      if(seat)remember(seat.id,null)
+      write(unfollowClub(houseStore.read(),selected))
       choose('home');message='Club removed from your list.';focus='switch'
     }
-    else if(key==='cancel'){focus=detail==='forget'?'forget':'follow';detail=''}
+    else if(key==='cancel'){focus=detail==='replace'?'follow':detail;detail=''}
     else if(mine() && (key==='member'||key==='leader')){role=key;refresh()}
     else if(key==='back'){focus=detail; detail=''}
     else if(['gallery','event','share'].includes(key)){detail=key;focus=key==='gallery'?'back':'copy'}
@@ -392,10 +555,21 @@ export function mountHouse(root,{pass,toast}) {
   },opts)
   window.addEventListener('storage',event=>{
     if(event.key!==clubhouseKey && event.key!==null)return
-    sync();refresh();message='Your saved clubhouse changed in another tab.';render()
+    const old=seat
+    sync()
+    if(seat && old?.id===seat.id){
+      if(old.rev!==seat.rev)changed(old)
+      else if(!working)render(null,true)
+      return
+    }
+    if(incoming)return
+    refresh();observe();message='Your saved clubhouse changed in another tab.';render()
   },opts)
-  if(pass && !visitor)choose(pass)
-  else sync()
-  render()
-  return ()=>controller.abort()
+  if(pass && typeof pass==='object' && 'join' in pass)visit(pass.join)
+  else{
+    if(pass && !visitor)choose(pass)
+    else{sync();observe()}
+    render()
+  }
+  return ()=>{controller.abort();root.removeAttribute('aria-busy')}
 }

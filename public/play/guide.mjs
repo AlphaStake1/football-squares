@@ -1,5 +1,5 @@
 import { icon } from './art.mjs';
-import { clubhousePicker } from './clubhouse.mjs';
+import { clubhousePicker } from './clubhouse-nav.mjs';
 import { getRewards, getFavorite } from './season.mjs';
 import { label, matchupName, teams, esc } from './board.mjs';
 import { fmt, estimate, terms } from './pool.mjs';
@@ -47,7 +47,7 @@ export function extras({view,club,boards,rooms,roomsEnabled,rewards,team,balance
       ${actions(link('host','Practice hosting','primary'))}`}
       <img src="media/crew-phil.webp" alt="OC Phil"></section>
     <section class="surface panel ch-door"><div><span class="eyebrow">No squares needed</span><h2>Visit a clubhouse</h2>
-      <p>Choose a leader you follow or explore a sample club. Add a patch to the flag and earn a pin.</p>
+      <p>Open a leader’s invitation to share one flag. Choose a club you follow or try a sample on this device.</p>
       ${clubhousePicker()}
       ${actions(link('clubhouse','Open clubhouse','primary'))}</div>
       <img src="media/crew-dali.webp" alt="Dali Palette"></section>
@@ -248,12 +248,13 @@ export function mountGuide(root,{view,book,boards,rooms,roomsEnabled,show,club,t
     }
     if(guide==='erase'){
       const active=rooms.length>0;
-      show('Erase this device’s game data?',`<p>This permanently removes saved games, credits, progress, local artwork and any room keys. Close other game tabs first. Download any designs you want to keep.</p>
+      show('Erase this device’s game data?',`<p>This permanently removes saved games, credits, progress, local artwork and any room keys. Close your live clubs and rooms before erasing their keys. Close other game tabs and download designs you want to keep.</p>
         ${active?`<p>${rooms.length} room(s) still have access here. Close or leave your rooms first. Erasing a key alone cannot remove shared room records.</p>${link('room','Manage rooms','secondary')}`:''}
         <button class="primary" data-action="accept">Erase my local game data</button><button class="secondary" data-action="close">Cancel</button>`,()=>{
         try{
           const keys=Object.keys(localStorage).filter(k=>k.startsWith('football-squares.'));
           for(const key of keys)localStorage.removeItem(key);
+          for(const key of Object.keys(sessionStorage))if(key.startsWith('football-squares.club-turn.'))sessionStorage.removeItem(key);
           location.replace(location.pathname+location.search+'#privacy');
           location.reload();
         }catch{toast('Browser storage unavailable. Clear site data through your browser.');}

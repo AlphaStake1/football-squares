@@ -6,7 +6,7 @@ import { loadClub, recordRoomFinish, recordGame, recordArcade, mountClub, shareG
 import { mountArcade } from './arcade.mjs';
 import { mountSeries, seriesHelp } from './series-view.mjs';
 import { seriesKey } from './series.mjs';
-import { enableClubMenus, mountHouse } from './clubhouse.mjs';
+import { enableClubMenus } from './clubhouse-nav.mjs';
 import { readPass } from './clubhouse-state.mjs';
 import { mountStudio, hasSignature, getEquipped, listMarkers, markerHTML, recordMarkerUse } from './studio.mjs';
 import { mountSeason, getFavorite, getFixture, getRewards, recordSeason, recordActivity } from './season.mjs';
@@ -596,7 +596,16 @@ function go(next,arg,fromLink=false){
       },select:arg==='select'?applyMarker:undefined,allPicks:assignSquare===null});
   }
   else if(next==='series')cleanup=mountSeries(main,{arg,toast,show});
-  else if(next==='clubhouse')cleanup=mountHouse(main,{pass:arg,toast});
+  else if(next==='clubhouse'){
+    let disposed=false,unmount;
+    cleanup=()=>{disposed=true;unmount?.();};
+    main.innerHTML='<p role="status">Opening clubhouse…</p>';
+    import('./clubhouse.mjs').then(({mountHouse})=>{
+      if(!disposed)unmount=mountHouse(main,{pass:arg,toast,liveEnabled:roomsEnabled});
+    }).catch(()=>{
+      if(!disposed)main.innerHTML='<p role="alert">Couldn’t open the clubhouse. Check your connection and reload.</p><button data-go="lounge">Back to lounge</button>';
+    });
+  }
   else if(next==='host'||next==='room'){
     const preset=next==='host' && typeof arg==='object' ? arg : null;
     const invite=next==='room' ? arg||roomInvite : null;
@@ -629,6 +638,11 @@ function route(initial=false){
     return;
   }
   if(hash.startsWith('#locker='))return go('locker',undefined,true);
+  if(hash.startsWith('#join-club=')){
+    const join=hash.slice('#join-club='.length);
+    history.replaceState(null,'',location.pathname+'#clubhouse');
+    return go('clubhouse',{join},true);
+  }
   if(hash.startsWith('#clubhouse=')){
     const code=hash.slice('#clubhouse='.length);
     if(readPass(code))return go('clubhouse',code,true);

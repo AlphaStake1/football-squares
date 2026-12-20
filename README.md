@@ -6,7 +6,7 @@ Pick a square, reveal the digits, and follow four quarters of simulated football
 
 ## Start a design review
 
-[Practice design handoff](docs/DESIGN-HANDOFF.md) · [Clubhouse and Community Board Leader ideas](docs/CLUBHOUSE.md)
+[Live Clubhouses](docs/LIVE-CLUBHOUSES.md) · [Practice design handoff](docs/DESIGN-HANDOFF.md) · [Clubhouse and Community Board Leader ideas](docs/CLUBHOUSE.md)
 
 On this branch, run the local game and try [My Squares](http://localhost:3000/play/#series) to rehearse multiple boards for one game. Or visit [Clubhouse](http://localhost:3000/play/#clubhouse) to contribute to a club flag, collect original pins and design a watch party without picking a square. These are free practice features. The Pages link above tracks the published release.
 
@@ -21,7 +21,7 @@ Run `node tools/local.mjs` with Node 22 or later and open [the game](http://loca
 5. **Keep playing.** Try Field Goal, Route Rush and Score Snap in the Arcade. Season passes simulate a conference with standings, catch-up games and trophy points. Choose More → Beat the crew to play against one of twelve guides. Direct hits decide the match. Quarter predictions break ties if you make at least one call. Ask opens the illustrated coaching staff. All advice is generated locally from game rules.
 
 6. **Try multiple boards.** Under **More → My boards**, select **Try multiple boards**. Pick and confirm a Standard or VIP seat, sell out the first board, and open another. Try the 97, 98, 99 and 100 attendance options. At 10 credits on new community boards, the House covers at most two squares from its 20-credit share. In the local series, fewer than 98 cancels only that board at cutoff. My boards shows saved IDs, digit pairs, period hits and final results. The series uses sample credits separate from the ordinary practice balance.
-7. **Join without a board.** From **Lounge → Choose a clubhouse**, follow several leaders and switch by crest, name and short code. Visit your own club or choose a sample leader. Choose a patch to get a matching pin. Club leaders can change venue, decorate and select a challenge. Pass the latest flag link in turn. Each copy is independent. Live invite rooms remain a separate way to play boards together.
+7. **Join without a board.** From **Lounge → Choose a clubhouse**, follow several leaders and switch by crest, name and short code. Visit your own club or choose a sample leader. Choose a patch to get a matching pin. Club leaders can change venue, decorate and select a challenge. Choose **Go live with your group** on Netlify or the local game server. Share the invitation with each follower. Confirmed contributions join one flag across browsers. **Pass the flag** still creates independent copies. Invite rooms remain a separate way to play boards together.
 
 ## What a draw means
 
@@ -37,6 +37,8 @@ The playtest is for adults 18 and older. Review **More → Privacy notice** and 
 
 A private invitation grants access to the room. Send it only to people you trust. The host confirms the lineup before kickoff. When quarter calls are enabled, a disconnected player must return to answer or leave before the next quarter. If they cannot return, the host can close the room and start over. Close or leave the room before erasing its key. Access expires 24 hours after creation and can end earlier if a host closes it, the local server restarts or the preview changes. The Netlify function stores encrypted records in a deploy-specific store. Expired records are removed on access or opportunistically when new rooms open. Inactive ciphertext can persist longer. No transfers, transactions, token minting, email delivery or remote AI service are enabled.
 
+Live Clubhouses use separate seven-day invitations and encrypted storage scoped to this site's origin. Anyone with the link can participate. Close a live club in the original browser before clearing site data. Followers can leave without deleting the shared flag. See the [access and retention notes](docs/LIVE-CLUBHOUSES.md).
+
 ## Development and verification
 
 The game in `public/play` uses browser modules. The loopback server uses the same room rules as the Netlify function, with temporary in-memory storage. Use a different browser profile or private window to try a second player.
@@ -51,6 +53,7 @@ python tests/restoration_browser.py
 python tests/community.browser.py
 python tests/series_browser.py
 python tests/clubhouse_browser.py
+python tests/clubhouses_live_browser.py
 ```
 
 The complete browser suite is listed in [the game workflow](.github/workflows/game.yml). Each file starts an isolated test server or intercepts its own local test requests. Set `CHROMIUM_PATH` for an existing Chromium executable. The restoration test also accepts a trusted `GAME_BASE` ending in `/play/`. To test rooms across browsers, set `ROOM_ENGINES=firefox,webkit` for `tests/community.browser.py` with the matching Playwright browsers installed. Reverse the two names to switch host and guest roles.

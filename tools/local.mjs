@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { realpath, readFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
+import { handleClub } from '../services/clubhouses.mjs';
+import { clubPath } from '../public/play/clubhouse-state.mjs';
 import { handle, prune } from '../services/rooms.mjs';
 import { MemoryStore } from '../services/local-store.mjs';
 import { roomPath } from '../public/play/room-options.mjs';
@@ -55,6 +57,7 @@ function serveVideo(file, req, res) {
 }
 export function makeServer() {
   const store = new MemoryStore();
+  const clubs = new MemoryStore();
   const health = {requests:0,failed:0,upSince:Date.now()};
   return http.createServer(async (req,res)=>{
     const reply=(status,body,headers={})=>{
@@ -72,12 +75,12 @@ export function makeServer() {
       pathname = url.pathname;
     } catch { return reply(400); }
     if (req.headers.origin && req.headers.origin!==origin) return reply(403);
-    if (pathname===roomPath) {
+    if (pathname===roomPath || pathname===clubPath) {
       health.requests++;
       try {
         const request = new Request(origin+pathname, {method:req.method,headers:req.headers,
           ...(req.method==='POST'?{body:Readable.toWeb(req),duplex:'half'}:{})});
-        const action = await handle(request,store,origin);
+        const action = pathname===clubPath ? await handleClub(request,clubs,origin) : await handle(request,store,origin);
         if (!action.ok) health.failed++;
         return reply(action.status,await action.text(),Object.fromEntries(action.headers));
       } catch { health.failed++; return reply(400); }
