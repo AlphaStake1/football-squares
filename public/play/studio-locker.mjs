@@ -3,6 +3,7 @@ import {
   lockerFragment, change, readLocker, cards
 } from './studio-store.mjs'
 import { icon, options, markerHTML } from './studio-atoms.mjs'
+import { lockerPins } from './clubhouse.mjs'
 
 export function displayTier(club, s = current()) {
   const earned = earnedTier(club)
@@ -83,6 +84,7 @@ export function lockerView(club, team, playing = false) {
     </div>
   </div>
   <div class="st-row st-subhead">
+    ${lockerPins()}
     <div><h2>Featured markers</h2><p>Choose up to three favorites for the shelf. Any of your markers can sign a square.</p></div>
     <div class="st-fields">
       <button type="button" class="st-btn" data-st="pick-feature">${icon('star')}Arrange shelf</button>

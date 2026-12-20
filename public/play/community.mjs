@@ -191,9 +191,17 @@ export function mountCommunity(root, {
     report()
     onContext(coachRoom(ctx))
     if (silent) notify(previous, room)
+    if (room.axisDigest && room.turn<4 && !seat.axisDigest && seat.digest===room.digest) {
+      seat.axisDigest=room.axisDigest
+      // Never re-create a key that another tab erased while this one was open.
+      const stored=access(seat.id)
+      if (stored?.secret===seat.secret && !stored.axisDigest) remember(seat,room)
+    }
     if (room.turn === 4 && finishedRoom !== seat.id) {
       const valid = (!seat.digest || seat.digest === room.digest) && (!previous || previous.digest === room.digest) &&
-        await verifyDraw(room).catch(()=>false)
+        (!seat.axisDigest || seat.axisDigest===room.axisDigest) &&
+        (!previous?.axisDigest || previous.axisDigest===room.axisDigest) &&
+        (room.version!==3 || !!room.axisDigest) && await verifyDraw(room).catch(()=>false)
       if (signal.aborted || ctx.room !== room) return
       ctx.verified = valid
       if (valid) await postResult(room)

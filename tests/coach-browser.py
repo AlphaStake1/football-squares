@@ -68,10 +68,10 @@ def check(browser, base, width, height):
     expect(modal).to_be_visible()
     expect(modal.locator(".co-name")).to_have_text("Coach B")
     if height > 420:
-        for _ in range(6):
+        for _ in range(7):
             modal.locator(".co-edition").click()
         modal.locator(".co-enlarge").click()
-        expect(modal.locator(".co-artwork")).to_have_attribute("src", "media/b.webp")
+        expect(modal.locator(".co-artwork")).to_have_attribute("src", "media/crew-b.webp")
         modal.locator(".co-album").get_by_text("Previous", exact=True).click()
         expect(modal.locator(".co-artwork")).to_have_attribute("src", "media/b-red.webp")
         modal.locator(".co-album").get_by_text("Next", exact=True).click()
@@ -83,7 +83,7 @@ def check(browser, base, width, height):
     if height > 420:
         page.locator(".co-person").filter(has_text="Max Buzz").click()
         modal.locator(".co-enlarge").click()
-        for name in ["buzz-1", "buzz-2", "buzz"]:
+        for name in ["buzz", "buzz-1", "buzz-2", "crew-buzz"]:
             modal.locator(".co-album").get_by_text("Next", exact=True).click()
             expect(modal.locator(".co-artwork")).to_have_attribute("src", f"media/{name}.webp")
         modal.locator(".co-album").get_by_text("Back to chat").click()

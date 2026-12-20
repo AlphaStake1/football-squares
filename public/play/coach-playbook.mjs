@@ -1,4 +1,5 @@
 import { scoringPeriods } from './scoring.mjs'
+import { prints } from './coach-prints.mjs'
 
 // Read-only booth. Only the allowlisted page actions cross into the game.
 // Each guide handles one part of a conversation and can bring in a specialist.
@@ -20,7 +21,7 @@ const staff = [
 export const coachRoster = Object.freeze(staff.map(
   ([id,name,role,initials,topic,greeting,...prompts]) => Object.freeze({
     id,name,role,initials,topic,greeting,prompts:Object.freeze(prompts),
-    avatar:`media/${id}.webp`,
+    avatar:`media/${prints[id][0]}.webp`,
   })
 ))
 export const guideFor = id => coachRoster.find(c => c.id === id) || coachRoster[0]
@@ -229,8 +230,8 @@ const topics = {
   recap:answer('monae',recap,['board','profile'],['Who won that quarter?','Show my stats']),
   result:answer('flags',(g,p) => ruling(g,p.quarter),['board','verify'],['What if a square is empty?','How does overtime work?']),
   empty:answer('flags',g => g.state.rules === 'community'
-    ? 'Community ruling. Pool empty-square credits at full time. The house gets 10%, the host 5% and occupied winning periods share 85%. If none were occupied or the share would be under one credit each, it stays unawarded on that statement.'
-    : 'On a house board, credits on an empty winning square return to the house. Community boards pool empty-square awards at the end and share most with occupied winning periods.',
+    ? 'At 10 credits the House covers up to two squares. A House hit stays unallocated for review. For other community tiers, pool reserve credits at full time. The house gets 10%, the host 5% and occupied winning periods share 85%. If none were occupied or the share would be under one credit each, it stays unawarded on that statement.'
+    : 'On a house board, credits on an empty winning square return to the house. At 10 credits, community House hits stay unallocated for review. Other community tiers share most reserve awards with occupied winning periods.',
     ['verify','rules'],['Who won that quarter?','Show the board rules']),
   green:answer('flags',() => 'Only a direct hit can win practice credits. Four reads earn Green. With home 7 and away 3, forward is 7–3 and reverse is 3–7. Add five to each digit, wrapping after 9, to get 2–8 and 8–2. Their Green shares are 45%, 30%, 15% and 10%, in order.',
     ['verify','rewards'],['Who won that quarter?','How do awards split?']),
@@ -245,7 +246,7 @@ const topics = {
     const community = g.state.rules === 'community', tier = count(g.state.tier)
     if (!community && g.game.quickFive) return 'Quick Five is free. Pick up to five squares. Both teams have a stronger chance to score on their last drive of Q2 and Q4. The digit shuffle is unchanged. Read home across the top and away down the side.'
     if (!community && !tier) return `Free board. Choose up to ${g.pickLimit} squares. The columns use the home score and the rows use the away score. The last digits of both totals decide each quarter. No practice credits are at stake.`
-    const floor = community || tier >= 100 ? 97 : 95
+    const floor = community && tier === 10 ? 98 : community || tier >= 100 ? 97 : 95
     const fill = fixed(g.state.fill) && g.state.fill<=100 ? ` Current fill is ${g.state.fill} of 100.` : ''
     return `${community ? 'Community' : 'House'} board${tier ? ' • '+tier+' credits per pick' : ''}. Fill at least ${floor} squares.${fill} Check Rules before lock-in to see how the board treats empty squares and bonus hits.`
   },['rules','board'],['What if a square is empty?','How are awards split?']),
@@ -261,7 +262,7 @@ const topics = {
   hostShare:answer('phil',() => 'In a 5, 10 or 20 credit room, 95% goes to players, 3% to the host and 2% to the house. At 50 and up, the host gets 5%. Open rooms give players 92% and use the house’s 3% to boost VIP hits. VIP-only rooms split 90% players, 5% host, 2% house and 3% for bonuses.',
     ['host','rules'],['How are awards split?','What if a square is empty?']),
   rooms:answer('phil',g => g.state.roomsEnabled
-    ? 'Invite 2–20 players. Share the link privately and have everyone pick a square, then tap Ready. The host starts once at least 97 squares are filled. Standard crowd fills the gaps. Links admit anyone who has them before kickoff. Rooms last up to 24 hours.'
+    ? 'Invite 2–20 players. Share the link privately and have everyone pick a square, then tap Ready. At 10 credits, reach 98. Other tiers need 97. A confirmed sellout locks immediately. Standard crowd fills to the minimum. Links admit anyone who has them before kickoff. Rooms last up to 24 hours.'
     : 'Online rooms aren’t enabled here. For a shared screen, choose Game night on the Board and pass the device after each turn. Friends on separate devices can play a shared challenge.',
     ['board','lounge'],['How do group bonuses work?','Help me host']),
   fantasy:answer('b',() => 'Fantasy football starts with a roster. Your starters earn points for catches, yards and touchdowns under your league’s rules. Try the scoring lab with two fictional players and watch who leads when every catch is worth a point.',

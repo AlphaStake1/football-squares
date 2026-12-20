@@ -49,8 +49,12 @@ test('membership and summaries never retain invite, roster, or room service resp
   const record = access(seat.id)
   assert.equal(record.digest,room.digest)
   assert.equal(record.secret,seat.secret)
+  assert.equal(record.axisDigest,'')
+  const axisDigest='1'.repeat(64)
+  assert.ok(remember(seat,{...room,axisDigest,draw:['private'],receipt:'hidden'}))
+  assert.equal(access(seat.id).axisDigest,axisDigest)
   const saved = [...store.values()].join()
-  for (const bad of [invite, 'Cloud', 'Ridge','players','statement','calls','callState','away']) assert.ok(!saved.includes(bad))
+  for (const bad of [invite, 'Cloud', 'Ridge','players','statement','calls','callState','away','draw','receipt','private']) assert.ok(!saved.includes(bad))
   const expires = Number(seat.id.slice(0,13)) + roomLifetime
   assert.deepEqual(roomSummary(),[{id:seat.id,title:'Game Night',isHost:true,expires}])
   forget(seat.id)

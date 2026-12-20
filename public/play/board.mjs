@@ -75,7 +75,7 @@ export function zoomBoard(root) {
 // The identical physical square and keyboard order is used for quick play,
 // season games, pass-and-play and invite-only boards.
 export function grid({game, home, away, players = [], me=0, cursor=0, focus=null, locked,
-  room=true, opponent=null, markers={}, fill=0, pattern='forward', round='', regulation=false}) {
+  room=true, opponent=null, markers={}, fill=0, coveredPicks=[], pending=[], reserveLabel='House', pattern='forward', round='', regulation=false}) {
   const picks=game.picks, owned=new Map();
   players.forEach((p,n)=>p.picks.forEach(i=>owned.set(i,n)));
   const table = locked && fill && !room ?
@@ -92,13 +92,15 @@ export function grid({game, home, away, players = [], me=0, cursor=0, focus=null
     const person=players[seat], winner=win===i, isOther=person && seat!==me;
     if(!x) cells+=`<span class="axis y ${row===y?'target':''}">${game.awayDigits[y]??'?'}</span>`;
     const result=results.filter(p=>p.hits[0].index===i).map(p=>p.period).join(', ');
-    const empty = table[i]===null;
+    const empty = table[i]===null || (locked && room && coveredPicks.includes(i));
     const versus=locked && opponent?.picks.includes(i);
     const desc=locked?`, home ${game.homeDigits[x]}, away ${game.awayDigits[y]}`:'';
-    const text=`Square ${i+1}${person?', '+esc(person.name):picked?', your pick':empty?', house square':table[i]?.crowd?', simulated crowd':''}${versus?', '+esc(opponent.name)+' pick':''}${desc}${result?', direct '+result:''}`;
+    const joined = !locked && pending.includes(i);
+    const crowd = joined || table[i]?.crowd || (locked && room && !person && !picked && !empty);
+    const text=`Square ${i+1}${person?', '+esc(person.name):picked?', your pick':empty?', '+reserveLabel.toLowerCase()+' square':crowd?', simulated crowd':''}${versus?', '+esc(opponent.name)+' pick':''}${desc}${result?', direct '+result:''}`;
     const glyph = !picked && !isOther ? '' : room ? person?.marker : markers[i];
     const mark = glyph ? markerHTML(glyph,0) : '';
-    cells+=`<button type="button" class="tile${picked?' picked':''}${winner?' winner':''}${x===col||y===row?' line':''}${result?' past':''}${empty?' unclaimed':''}${mark?' marked':''}"
+    cells+=`<button type="button" class="tile${joined?' joined':''}${picked?' picked':''}${winner?' winner':''}${x===col||y===row?' line':''}${result?' past':''}${empty?' unclaimed':''}${mark?' marked':''}"
       ${person?`style="--seat:${seatColors[seat%4]}" data-seat="${seat+1}"`:''}
       ${room?`data-room-square="${i}"`:`data-action="pick" data-id="${i}"`}
       aria-label="${text}" aria-pressed="${picked}" tabindex="${cursor===i?0:-1}">
@@ -111,7 +113,7 @@ export function grid({game, home, away, players = [], me=0, cursor=0, focus=null
     <div class="fieldbody"><div class="homeaxis">${home.abbr} <span>·</span> Home</div>
     <div class="matrix"><div class="awayaxis">${away.abbr} <span>·</span> Away</div>
     <div class="tiles" role="group" aria-label="100 squares. Use arrow keys to move and Space to select.">${cells}</div></div></div>
-    <div class="legend"><span><i></i>${locked&&fill?'Crowd':locked?'Square':'Open'}</span><span><i></i>${players.length?'Player pick':'Your pick'}</span><span><i></i>${pattern==='forward'?(results.length===5?'Period winner':'Quarter winner'):patterns[pattern]}</span>${locked&&opponent?`<span><i class="opponent-pin"></i>${esc(opponent.name)}</span>`:''}${table.includes(null)?'<span><i></i>House</span>':''}</div>
+    <div class="legend"><span><i></i>${locked&&(fill||room)?'Crowd':locked?'Square':'Open'}</span><span><i></i>${players.length?'Player pick':'Your pick'}</span><span><i></i>${pending.length?'Crowd':pattern==='forward'?(results.length===5?'Period winner':'Quarter winner'):patterns[pattern]}</span>${locked&&opponent?`<span><i class="opponent-pin"></i>${esc(opponent.name)}</span>`:''}${table.includes(null)||locked&&coveredPicks.length?'<span><i></i>'+reserveLabel+'</span>':''}</div>
   </section>`;
 }
 

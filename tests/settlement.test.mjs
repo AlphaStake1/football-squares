@@ -40,8 +40,8 @@ test('all eight tiers, host margins, VIP entry and fill boundaries',()=>{
     const h=terms(t), mixed=terms(t,true), only=terms(t,true,true);
     const hp=t>=100, cp=t>=50;
     assert.deepEqual([h.min,h.house,h.vip,h.vipOnly],[hp?97:95,hp?8:5,5,hp]);
-    assert.deepEqual([mixed.min,mixed.host,mixed.house,mixed.vip],[97,cp?5:3,cp?3:2,cp?3:0]);
-    assert.deepEqual([only.min,only.host,only.house,only.reserved],[97,cp?5:3,2,cp?3:0]);
+    assert.deepEqual([mixed.min,mixed.host,mixed.house,mixed.vip],[t===10?98:97,cp?5:3,cp?3:2,cp?3:0]);
+    assert.deepEqual([only.min,only.host,only.house,only.reserved],[t===10?98:97,cp?5:3,2,cp?3:0]);
     assert(!estimate(h,h.min-1).ready);
     assert.equal(estimate(h,h.min).gross,t*10000);
     assert.equal(estimate(mixed,97).gross,t*9700);
@@ -53,6 +53,30 @@ test('all eight tiers, host margins, VIP entry and fill boundaries',()=>{
   assert.throws(()=>seating(1,[{picks:[2]}],98,true));
   assert.deepEqual(portions(10,[1,1,1]),[4,3,3]);
   assert.deepEqual([groupBonus(1),groupBonus(2),groupBonus(4,4),groupBonus(20,20)],[0,500,2500,3000]);
+});
+test('ten-credit community guarantee never relies on a winning House position',()=>{
+  const rules=terms(10,true);
+  for(const fill of [0,1,95,97]){
+    assert.equal(estimate(rules,fill).ready,false);
+    assert.throws(()=>settle(game(1),rules,[],fill),/below/);
+  }
+  for(const fill of [98,99,100]){
+    const split=estimate(rules,fill);
+    assert.deepEqual([split.playerPool,split.host,split.gross],[95000,3000,100000]);
+    assert.equal(split.guarantee,(100-fill)*1000);
+    assert.equal(split.houseAfterCover,(fill-98)*1000);
+    assert.equal(split.paid,split.playerPool+split.host+split.houseAfterCover);
+  }
+  let held=0;
+  for(let n=1;n<=100;n++){
+    const outcome=settle(game(n),rules,[],98);
+    held+=outcome.carry;
+    assert.equal(outcome.carry,outcome.dead);
+    assert.equal(outcome.crowd+outcome.carry,95000);
+    assert.equal(outcome.houseAfterCover,0);
+    assert.equal(outcome.host,3000);
+  }
+  assert.ok(held>0);
 });
 test('practice journal prevents duplicate debits, duplicate grants and overdrafts',async()=>{
   const g=game(22), config={tier:1000,vip:true,fill:98};

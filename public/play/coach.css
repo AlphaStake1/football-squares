@@ -229,6 +229,9 @@ button.co-ask:focus-visible{outline:3px solid var(--ink,#202442);outline-offset:
   transform-origin:50% 10%;transform:scale(1.85)
 }
 .co-modal .co-enlarge{position:relative;flex:none;border-radius:.7rem}
+.co-directory .co-person .co-print[src*="/crew-"],.co-float .co-print[src*="/crew-"],.co-advisor-art img[src*="/crew-"],.co-enlarge .co-print[src*="/crew-"] {
+  object-fit:cover;object-position:center top;transform-origin:50% 9%;transform:scale(1.65)
+}
 .co-enlarge::after{
   content:'+';position:absolute;right:-.28rem;bottom:-.2rem;width:1.14rem;height:1.14rem;display:grid;place-items:center;
   color:var(--co-paper);background:var(--co-blue);border-radius:50%;border:1.5px solid var(--co-ink);

@@ -62,6 +62,13 @@ async function verifyFresh(proof) {
 
 export async function verifyDraw(proof) {
   if (!proof || typeof proof !== 'object' || Array.isArray(proof)) return false;
+  if ('axisDigest' in proof) {
+    // Rooms publish the crowd fingerprint at creation and the score-axis
+    // fingerprint at lock. Both are checked against the final transcript.
+    if (proof.version!==3 || proof.turn!==4 || !checksum(proof.axisDigest) || !validTape(proof,proof.salt,true)) return false;
+    if (await commitment(proof.seed,proof.match,proof.salt)!==proof.digest) return false;
+    return verifyFresh({...proof,digest:proof.axisDigest});
+  }
   if ('version' in proof) return proof.version === 3 && verifyFresh(proof);
   if ('draw' in proof || 'receipt' in proof || 'quickFive' in proof) return false;
   const { seed, match, salt, digest, homeDigits, awayDigits, quarters } = proof;

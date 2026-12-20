@@ -222,6 +222,10 @@ test('two simultaneous players cannot take the same square or skip a quarter', a
   await guest('cheer',{value:'High five!'});
   const start = await host('lock');
   assert(!start.seed && !start.invite && start.locked);
+  assert.equal(start.version,3);
+  assert.ok(!('axisDigest' in room));
+  assert.match(start.axisDigest,/^[a-f0-9]{64}$/);
+  assert.ok(!('draw' in start) && !('receipt' in start));
   assert.deepEqual([start.fill,start.crowd,start.real,start.bonus],[97,94,3,1500]);
   await assert.rejects(guest('unready'),/host/);
   await assert.rejects(host('pick',{picks:[0]}),/locked/);
@@ -232,10 +236,20 @@ test('two simultaneous players cannot take the same square or skip a quarter', a
     const snapshot = await guest('read');
     assert.equal(snapshot.quarters.length,turn);
     assert(!('seed' in snapshot));
+    assert.equal(snapshot.axisDigest,start.axisDigest);
+    assert.ok(!('draw' in snapshot) && !('receipt' in snapshot));
+    assert.deepEqual(snapshot.homeDigits,start.homeDigits);
+    assert.deepEqual(snapshot.awayDigits,start.awayDigits);
     await host('advance',{turn});
   }
   const final = await guest('read');
   assert.equal(final.digest,room.digest);
+  assert.equal(final.axisDigest,start.axisDigest);
+  assert.equal(final.draw.length,5);
+  for (const key of ['axisDigest','receipt','digest'])
+    assert.equal(await verifyDraw({...final,[key]:'0'.repeat(64)}),false);
+  assert.equal(await verifyDraw({...final,draw:[...final.draw].reverse()}),false);
+  assert.equal(await verifyDraw({...final,homeDigits:[...final.homeDigits].reverse()}),false);
   assert.equal(final.statement.lines.length,final.quarters[3].regulation?5:4);
   assert.equal(await verifyDraw(final),true);
   assert.equal(await verifyDraw({...final,salt:'0'.repeat(32)}),false);
@@ -383,7 +397,50 @@ test('a full board has no open seats, with one square reserved per remaining pla
   await assert.rejects(act(secret(12),'join',{name:'Late',invite}),/taken/);
   const edge=await act(secret(11),'read');
   assert.equal(edge.pickLimit,1);
-  await act(secret(11),'pick',{picks:[99],ready:true});
-  assert.equal((await host('lock')).real,100);
+  const draft = await act(secret(11),'pick',{picks:[99],ready:false});
+  assert.equal(draft.real,100);
+  assert.equal(draft.locked,false);
+  assert.ok(!('homeDigits' in draft) && !('awayDigits' in draft));
+  const sold = await act(secret(11),'pick',{picks:[99],ready:true});
+  assert.equal(sold.real,100);
+  assert.equal(sold.locked,true);
+  assert.equal(sold.homeDigits.length,10);
+  assert.equal(sold.awayDigits.length,10);
+  assert.deepEqual(sold.coveredPicks,[]);
+  assert.ok(!('pickRevision' in sold));
+  await assert.rejects(host('lock'),/locked/);
+  assert.deepEqual((await host('read')).homeDigits,sold.homeDigits);
   await host('close');
+});
+
+test('ten-credit cutoff freezes the coverage map before the draw, with no simulated crowd in players-only mode',async()=>{
+  const {host,room,act}=await openRoom({vip:true,tier:10,cap:10,boost:'Players only'});
+  const picks=(n,len=10)=>Array.from({length:len},(_,i)=>10*n+i);
+  await host('pick',{picks:picks(0),ready:true});
+  for(let i=1;i<10;i++){
+    const secret=(i+1).toString(16).repeat(64);
+    await act(secret,'join',{invite:room.invite,name:'Away '+i,vip:true});
+    await act(secret,'pick',{picks:picks(i,i===9?7:10),ready:true});
+  }
+  await assert.rejects(host('lock'),/98 squares/);
+  const before=await host('read');
+  assert.equal(before.fill,97);
+  for(const key of ['homeDigits','awayDigits','seed','coveredPicks','axisDigest','draw','receipt'])assert.ok(!(key in before));
+  const id='a'.repeat(64);
+  await act(id,'unready');
+  const enough=await act(id,'pick',{picks:picks(9,8),ready:true});
+  assert.equal(enough.locked,false);
+  assert.ok(!('homeDigits' in enough));
+  const start=await host('lock',{expectedLineupRevision:(await host('read')).lineupRevision});
+  assert.deepEqual(start.coveredPicks,[98,99]);
+  assert.equal(start.crowd,0);
+  await assert.rejects(act(id,'unready'),/locked/);
+  for(let turn=0;turn<4;turn++)await host('advance',{turn});
+  const finished=await host('read');
+  const s=finished.statement;
+  assert.deepEqual(finished.coveredPicks,start.coveredPicks);
+  assert.deepEqual([s.gross,s.playerPool,s.host,s.houseAfterCover,s.guarantee],[100000,95000,3000,0,2000]);
+  assert.equal(s.carry,s.dead);
+  assert.ok(s.lines.every(line=>!!line.winner===!start.coveredPicks.includes(line.index)));
+  assert.ok(await verifyDraw(finished));
 });

@@ -18,6 +18,8 @@ const privacy = [
     'Marker studio processes drawings, signatures, images and short clips on your device. Saved prompt drafts stay in this browser. Apply font checks only the typeface you choose. Use a made-up signature. Locker links contain selected public artwork IDs and locker style. Custom designs stay local unless you share them yourself.',
     'Character guides use local rules and game state. The game does not send questions to an AI service. Anything you paste into another app follows that app’s policies.'],
   ['Challenges and copies',
+    'Practice series keep your board selections, simulated attendance, draws and results on this device. Replacing a finished series only clears that matchup. You can erase all local game data below.',
+    'Clubhouse decorations, pins and up to eight completed flags stay in this browser. A flag link contains the preset club name, venue, decorations, activity and patch pattern. Copies can branch independently. Passing a flag does not grant access to a private room.',
     'New challenge links share only your nickname, matchup, picks and any applicable pick limit. Each recipient plays an independent draw. These links contain no outcome seed. Older links may include a replay seed that reproduces the original draw. Sharing a completed legacy game also includes its replay seed.',
     'Recipients can read and forward links. Copying uses your clipboard. Downloads and copies can remain after you erase game data.'],
   ['Optional location and wallet',

@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { advance, createGame, lock, toggle } from '../public/play/engine.mjs';
-import { terms, tiers, groupBonus, settle } from '../public/play/pool.mjs';
-import { commitment } from '../public/play/proof.mjs';
+import { advance, createGame, createFreshGame, lock, toggle } from '../public/play/engine.mjs';
+import { terms, tiers, estimate, seating, groupBonus, settle } from '../public/play/pool.mjs';
+import { commitment, drawCommitment, drawReceipt } from '../public/play/proof.mjs';
 import { getFixture } from '../public/play/season-fixtures.mjs';
 import { cards } from '../public/play/studio-store.mjs';
 import { reactions, announcements, colors, boosts, roomLifetime, roomCalls, isRoomId, isKey, validLabel } from '../public/play/room-options.mjs';
@@ -78,7 +78,7 @@ async function createRoom(x, now, store, auth) {
     title: x.title, match: fixture ? fixture.match : x.match, fixture: fixture?.id || '',
     color: x.color, boost: x.boost, rules, cap, players: [owner], invite: token(),
     ...(x.calls ? {calls:true} : {}), ...(x.seats===2 ? {seats:2} : {}),
-    turn: 0, locked: false, rev: 1, seed, salt, events: [], announcement: announcements[0],
+    turn: 0, locked: false, rev: 1, version: 3, seed, salt, events: [], announcement: announcements[0],
   };
   r.digest = await commitment(seed, r.match, salt);
   announce(r, owner.id, 'opened the room');
@@ -92,6 +92,28 @@ function projection(r) {
   const real = r.players.reduce((n, p) => n + p.picks.length, 0);
   const fill = r.boost === boosts[2] ? real : r.boost === boosts[1] ? 100 : Math.max(real, rules.min);
   return { real, fill, crowd: fill - real };
+}
+
+// In practice the host declares the cutoff. A full, confirmed human
+// lineup closes automatically, without counting draft or crowd positions.
+function lockLineup(r, automatic) {
+  const { fill } = projection(r);
+  const split = estimate(r.rules,fill);
+  if (!split.ready) msg('Players only needs '+r.rules.min+' squares. Edit picks to change the crowd.');
+  if (r.rules.coverage && split.houseAfterCover < 0) msg('The House cannot cover this board.');
+  const table = seating(r.seed,r.players,fill,r.rules.vipOnly);
+  r.coveredPicks = table.flatMap((seat,i)=>seat===null ? [i] : []);
+  // The opening seed places the practice crowd. Both axis draws use fresh
+  // entropy only after every position has an owner. Store the draw once so
+  // reads and competing writes cannot reroll an accepted lineup.
+  if (r.version === 3) r.game = lock(toggle(createFreshGame(r.seed,r.match),0));
+  r.locked = true;
+  if (r.calls) r.ballots = [];
+  r.invite = '';
+  delete r.retired;
+  delete r.lineupRevision;
+  for (const player of r.players) delete player.pickRevision;
+  announce(r, automatic ? '' : r.players[0].id, automatic ? 'Sold out · board locked' : 'locked the board');
 }
 // Each seated player needs at least one square to mark Ready. Reserve that
 // space even while another player is finishing a Quick pick.
@@ -131,6 +153,7 @@ function project(id, r, seat) {
   const {title, match, fixture, color, boost, rules, digest: proof, rev, locked, turn, announcement} = r;
   const room = {
     title, match, fixture, color, boost, rules, digest: proof, locked, turn, rev,
+    ...(r.version === 3 ? { version:3 } : {}),
     announcement, cap:r.cap, allowance:Math.max(5000,rules.tier*r.cap), count: r.players.length, expires: Number(id.slice(0, 13)) + roomLifetime,
     ...(r.calls ? {calls:true} : {}), ...(r.seats===2 ? {seats:2} : {}),
     openSeats:locked ? 0 : Math.min((r.seats || 20)-r.players.length,openSquares(r)),
@@ -150,8 +173,17 @@ function project(id, r, seat) {
   room.events = r.events;
   room.bonus = groupBonus(r.players.length, r.players.filter(p => p.cheer).length);
   if (locked) {
-    let g = lock(toggle(createGame(r.seed, match), 0));
-    for (let i = 0; i < turn; i++) g = advance(g);
+    room.coveredPicks = r.coveredPicks ?? seating(r.seed,r.players,room.fill,rules.vipOnly)
+      .flatMap((seat,i)=>seat===null ? [i] : []);
+    let g = r.game;
+    if (r.version === 3) {
+      room.axisDigest = r.axisDigest;
+      if (turn === 4) { room.draw = g.draw; room.receipt = r.receipt; }
+    } else {
+      // Rooms opened before this release retain their original replay.
+      g = lock(toggle(createGame(r.seed, match), 0));
+      for (let i = 0; i < turn; i++) g = advance(g);
+    }
     room.homeDigits = g.homeDigits;
     room.awayDigits = g.awayDigits;
     room.quarters = g.quarters.map(({hit, ...q}) => q);
@@ -226,6 +258,8 @@ function edit(r, x, seat) {
     p.picks = x.picks;
     p.ready = x.ready === true;
     if (p.ready) announce(r, p.id, 'is ready');
+    if (p.ready && r.players.every(member=>member.ready) && projection(r).real===100)
+      lockLineup(r,true);
     return;
   }
   if (x.action === 'unready') {
@@ -241,6 +275,7 @@ function edit(r, x, seat) {
     if (!r.locked || r.turn >= 4 || x.turn !== r.turn) msg('The scoreboard changed. Refresh first.', 409);
     if (r.calls && r.players.some((player,i)=>!player.left && !r.ballots[r.turn]?.[i]))
       msg('Wait for everyone to call or pass before playing this quarter.',409);
+    if (r.version === 3) r.game = advance(r.game);
     announce(r, p.id, 'played Q' + (++r.turn));
   } else if (r.locked) msg('The board is locked.', 409);
   else if (x.action === 'rotate') {
@@ -258,14 +293,7 @@ function edit(r, x, seat) {
   } else if (x.action === 'lock') {
     if (r.players.length < 2 || !r.players.every(member => member.ready && member.picks.length))
       msg('At least two players must join and everyone must be ready.');
-    if (projection(r).fill < r.rules.min) msg('Players only needs 97 squares. Edit picks to change the crowd.');
-    r.locked = true;
-    if (r.calls) r.ballots = [];
-    r.invite = '';
-    delete r.retired;
-    delete r.lineupRevision;
-    for (const player of r.players) delete player.pickRevision;
-    announce(r, p.id, 'locked the board');
+    lockLineup(r,false);
   } else msg('Unknown action.');
 }
 
@@ -319,7 +347,11 @@ export async function operate(store, x, now = Date.now()) {
           msg('The lineup changed. Review the updated players, picks and crowd before locking.',409);
       }
       edit(r, x, seat);
-      if (editing) r.players[seat].pickRevision = pickRevision+1;
+      if (r.version === 3 && r.locked && !r.axisDigest)
+        r.axisDigest = await drawCommitment(r.game,r.salt);
+      if (r.version === 3 && r.turn === 4 && !r.receipt)
+        r.receipt = await drawReceipt(r.game,r.salt);
+      if (editing && !r.locked) r.players[seat].pickRevision = pickRevision+1;
     }
     r.rev++;
     if (!r.locked && (editing || ['join','leave','remove','boost'].includes(x.action)))

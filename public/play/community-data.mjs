@@ -75,13 +75,15 @@ export function access(id) {
   }
   const { key, secret, title, isHost } = record
   const digest = isKey(record.digest) ? record.digest : ''
-  return { id, key, secret, expires, title, isHost, digest }
+  const axisDigest = isKey(record.axisDigest) ? record.axisDigest : ''
+  return { id, key, secret, expires, title, isHost, digest, axisDigest }
 }
 export function remember({ id, key, secret }, room) {
   if (!isRoomId(id) || !isKey(key) || !isKey(secret) || !validLabel(room.title, 28)) return false
   // Explicit fields only. Never persist an invitation, roster, nickname, chat
   // history or a full API response. Room access is tied to this browser.
-  return put(roomKey + id, { key, secret, title: room.title, isHost: room.me === 0, digest: room.digest })
+  return put(roomKey + id, { key, secret, title: room.title, isHost: room.me === 0, digest: room.digest,
+    ...(isKey(room.axisDigest) ? {axisDigest:room.axisDigest} : {}) })
 }
 export function roomSummary() {
   const keys = new Set(session.keys())
@@ -103,7 +105,7 @@ export function preferences() {
   const result = {
     color: inList(colors, data.color), boost: inList(boosts, data.boost), tone:hostTone(data.tone),
     cap: integer(data.cap,10) && data.cap ? data.cap : 5,
-    tier: inList(tiers, data.tier), group: inList(groups, data.group),
+    tier: tiers.includes(data.tier) ? data.tier : 10, group: inList(groups, data.group),
     goal: inList(goals, data.goal), stage: inList(stages, data.stage), trained: data.trained === true,
   }
   for (const key of Object.keys(alerts)) result[key] = data[key] !== false

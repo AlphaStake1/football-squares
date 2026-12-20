@@ -4,6 +4,10 @@ import { toggle, quickPick, pickLimit } from './engine.mjs';
 import { icon, crest } from './art.mjs';
 import { loadClub, recordRoomFinish, recordGame, recordArcade, mountClub, shareGame, readChallenge } from './club.mjs';
 import { mountArcade } from './arcade.mjs';
+import { mountSeries, seriesHelp } from './series-view.mjs';
+import { seriesKey } from './series.mjs';
+import { mountHouse } from './clubhouse.mjs';
+import { readPass } from './clubhouse-state.mjs';
 import { mountStudio, hasSignature, getEquipped, listMarkers, markerHTML, recordMarkerUse } from './studio.mjs';
 import { mountSeason, getFavorite, getFixture, getRewards, recordSeason, recordActivity } from './season.mjs';
 import { readSeason, temporarySeason } from './season-rewards.mjs';
@@ -38,6 +42,8 @@ let coach, roomContext, lastMarker=getEquipped();
 const active=()=>visible().filter(s=>!s.config.replay&&!isFriendly(s)).map(s=>({id:keyOf(s),picks:s.game.picks.length,phase:s.game.phase}));
 const currentPicks=()=>book.current.party?.players[book.current.party.turn]?.picks||book.current.game.picks;
 const routes={
+  series:['board','Practice series'],
+  clubhouse:['lounge','Clubhouse'],
   board:['board','Game board'], schedule:['schedule','Schedule'], locker:['locker','Locker'],
   lounge:['lounge','Lounge'], arcade:['arcade','Arcade'], more:['more','More'],
   studio:['studio','Marker studio'], season:['season','Season pass'], rewards:['cup','Rewards'],
@@ -99,8 +105,8 @@ function playTone(freq=460,win=false) {
   } catch { book.sound=false; }
 }
 function header() {
-  const nav=Object.keys(routes).slice(0,6);
-  const selected=nav.includes(view)?view:['room','host'].includes(view)?'lounge':view==='studio'?'locker':'more';
+  const nav=['board','schedule','locker','lounge','arcade','more'];
+  const selected=nav.includes(view)?view:['room','host','clubhouse'].includes(view)?'lounge':view==='studio'?'locker':'more';
   $('nav').innerHTML=nav.map(v=>`<button data-action="${v}" aria-current="${selected===v?'page':'false'}">${icon(routes[v][0],19)}<span>${v==='board'?'<span class="long">Game </span>board':routes[v][1]}</span></button>`).join('');
   $('#player').innerHTML=`<span class="avatar">${esc(Array.from(club.name)[0])}</span><span class="identity"><strong>${esc(club.name)}</strong><span class="meter"><i style="width:${club.xp%100}%"></i></span></span><b>LV ${club.level}</b>`;
   $('#player').setAttribute('aria-label',`Player profile, ${club.name}, level ${club.level}, ${club.xp} XP`);
@@ -138,18 +144,19 @@ function menu(){
   const links = ids=>ids.map(id=>`<button data-go="${id}">${icon(routes[id][0])}${routes[id][1]}</button>`).join('');
   show('Club directory',`<div class="menu-list">
     <h3>Play & compete</h3><button data-action="duels">${icon('flag')} Beat the crew</button>${links(['schedule','active','season','rewards','host',...(roomsEnabled?['room']:[])])}
-    <h3>Your clubhouse</h3>${links(['profile','wallet','studio','locker','verify','guides'])}
+    <h3>Your clubhouse</h3>${links(['clubhouse','profile','wallet','studio','locker','verify','guides'])}
     <h3>Help & information</h3><button data-action="coach">${icon('user')}Meet the crew</button>
     ${links(['rules','support','privacy','terms','collectibles','fantasy'])}</div>`);
 }
 function help(){
+  if(view==='series')return seriesHelp(show,Number(main.querySelector('.series-page')?.dataset.limit));
   const r=['host','room'].includes(view) ? roomContext : null;
   const s=book.current;
   const cap=r?.pickLimit??(r?Math.min(r.cap||5,r.players?.[r.me]?.vip?10:5):s.party?3:pickLimit(s.game));
   const pick=r?'Choose at least one square and tap Ready. Every guest needs one open spot.':
     s.party?'The first player chooses, then passes this device. Each seat needs a different square.':
       'Tap an open square or use Quick pick. Tap again to release it. Arrow keys move, Space selects.';
-  const lock=r?(r.calls?'After lock, seal a call or pass before each quarter. The host plays when everyone has answered. Correct calls break ties on direct hits.':'The host locks the board when everyone is ready and plays each quarter.'):
+  const lock=r?(r.calls?'After lock, seal a call or pass before each quarter. The host plays when everyone has answered. Correct calls break ties on direct hits.':'At 100 confirmed player picks the room locks immediately. Otherwise the host locks the ready lineup at cutoff, then plays each quarter.'):
     s.config.tier?'Review the entry in practice credits. Confirm to lock your picks and show the digits.':
     s.party?'The draw starts when the last player locks in.':'Lock in to reveal the shuffled digits.';
   const extra=r?'Send a preset reaction before the final. Everyone gets 5 credits per teammate, up to 20, plus 10 each if all react.':
@@ -588,6 +595,8 @@ function go(next,arg,fromLink=false){
         header();
       },select:arg==='select'?applyMarker:undefined,allPicks:assignSquare===null});
   }
+  else if(next==='series')cleanup=mountSeries(main,{arg,toast,show});
+  else if(next==='clubhouse')cleanup=mountHouse(main,{pass:arg,toast});
   else if(next==='host'||next==='room'){
     const preset=next==='host' && typeof arg==='object' ? arg : null;
     const invite=next==='room' ? arg||roomInvite : null;
@@ -620,6 +629,14 @@ function route(initial=false){
     return;
   }
   if(hash.startsWith('#locker='))return go('locker',undefined,true);
+  if(hash.startsWith('#clubhouse=')){
+    const code=hash.slice('#clubhouse='.length);
+    if(readPass(code))return go('clubhouse',code,true);
+    history.replaceState(null,'',location.pathname+'#clubhouse');
+    go('clubhouse',undefined,true);
+    toast('That flag link is incomplete. Showing your own club.');
+    return;
+  }
   if(/^#studio\/(signature|color|drawing|prompt|animated|gallery|house|onboarding)$/.test(hash))return go('studio',hash.slice(8),true);
   const legacy=new URLSearchParams(location.search).get('legacy');
   if(!hash && ['host','locker','verify','season'].includes(legacy)){
@@ -752,6 +769,7 @@ window.addEventListener('storage',e=>{
     if(view==='active')go('active');
     header();
   }
+  if(e.key===seriesKey&&view==='active')go('active');
   if(e.key==='football-squares.bank.v2')header();
   if(e.key==='football-squares.club.v1'){Object.assign(club,loadClub());header();}
 });

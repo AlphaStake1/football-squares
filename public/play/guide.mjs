@@ -11,6 +11,8 @@ import { notice } from './notices.mjs';
 import { walletPicker } from './wallet.mjs';
 import { catalog } from './catalog.mjs';
 import { coachRoster } from './coach.mjs';
+import { seriesStore } from './series.mjs';
+import { seriesSummary, squareSummary } from './series-view.mjs';
 import { duelCard, duelResult } from './crew-duel.mjs';
 
 const title=s=>matchupName(scheduled(s)||teams[s.game.match]);
@@ -42,7 +44,11 @@ export function extras({view,club,boards,rooms,roomsEnabled,rewards,team,balance
       ${actions(link('host','Host a board','primary'),link('room','Join a room'))}`:
       `<span class="eyebrow">Host practice</span><h2>Plan a game night.</h2><p>Try the board calculator or learn to host. Invite rooms require the Netlify game or the local server.</p>
       ${actions(link('host','Practice hosting','primary'))}`}
-      <img src="media/phil.webp" alt="OC Phil"></section>
+      <img src="media/crew-phil.webp" alt="OC Phil"></section>
+    <section class="surface panel ch-door"><div><span class="eyebrow">No squares needed</span><h2>Build a club flag</h2>
+      <p>Design a patch with Dali, unlock a pin or decorate a space for friends.</p>
+      ${actions(link('clubhouse','Open clubhouse','primary'))}</div>
+      <img src="media/crew-dali.webp" alt="Dali Palette"></section>
     <section class="surface panel"><h2>Game night</h2><p>2–4 players on this device. Take turns picking and play all four quarters together.</p>
       ${actions('<button class="secondary" data-action="party">Pass the device</button>')}
       ${slots}</section></div>${duelCard()}`;
@@ -61,15 +67,18 @@ function activeList(boards,filter='all') {
     const f=scheduled(s), q=s.game.quarters.at(-1);
     const duel=s.duel?duelResult(s.duel,s.game,s.calls):null;
     return `<div class="gd-game"><div><span class="eyebrow">${f?(s.config.friendly?'Friend · ':'')+'Week '+f.week:s.party?'Game night':duel?'Solo vs '+esc(duel.name):s.game.quickFive?'Quick Five':'Quick play'} · ${s.config.tier?s.config.tier+' cr each':s.config.replay?'Free replay':'Free'}</span>
-      <h3>${title(s)}</h3><p>${s.game.phase==='final'?'Final':q?'Q'+s.game.quarters.length:s.game.phase==='playing'?'Kickoff':'Picking'}${q?' · '+q.home+'–'+q.away:''} · ${s.game.picks.length} picks${duel?.winner?' · '+({you:'You won',opponent:'Rival won',tie:'Tied'}[duel.winner]):''}</p></div>
+      <h3>${title(s)}</h3><p>${s.game.phase==='final'?'Final':q?'Q'+s.game.quarters.length:s.game.phase==='playing'?'Kickoff':'Picking'}${q?' · '+q.home+'–'+q.away:''} · ${s.game.picks.length} picks${duel?.winner?' · '+({you:'You won',opponent:'Rival won',tie:'Tied'}[duel.winner]):''}</p>${s.party?'':squareSummary(s.game)}</div>
       <button class="secondary" data-resume="${i}">${s.game.phase==='final'?'Review':'Resume'} ${icon('next')}</button></div>`;
   }).join('')||'<p>No boards in this view yet. Pick a matchup or head to the lounge.</p>';
 }
 function dashboard(boards,rooms){
+  const series=seriesStore.read().slots.filter(Boolean);
   return `<span class="eyebrow">On this device</span><h1>My boards</h1>
     ${actions(link('schedule','Find a game','primary'),link('season','Season standings'),link('lounge','Lounge'))}
-    ${box('Saved boards',`<p>Switch between unfinished games and the 12 most recent finals.</p>
+    ${series.length?seriesSummary(series):''}
+    ${box('Saved boards',`<p>Switch between unfinished games and the 12 most recent finals. Revealed pairs read home / away.</p>
       <div class="options">${[['all','All'],['playing','Active'],['free','Free'],['credit','Credit'],['done','Final']].map(([key,name])=>`<button data-list="${key}" aria-pressed="${key==='all'}">${name}</button>`).join('')}</div><div data-board-list>${activeList(boards)}</div>`)}
+    ${series.length?'':seriesSummary(series)}
     ${rooms.length?box('My rooms',rooms.map(r=>`<button class="gd-room" data-go="room" data-arg="${esc(r.id)}">${esc(r.title)} · ${r.isHost?'Host':'Guest'} ${icon('arrow')}</button>`).join('')):''}`;
 }
 const hexValue=(value,size)=>typeof value==='string' && value.length===size && /^[a-f0-9]+$/.test(value);
@@ -137,7 +146,7 @@ function rulebook(){
     ${box('3 · Follow the game',`<p>Lock your picks to shuffle the digits 0–9 on both edges. On a fresh local board, each quarter gets an independent draw after your call or skip. Read the last digit of the cumulative home score across the top and the away score down the left. Their intersection is the direct winner.</p><p>Each fresh board earns 25 XP, each direct hit 40 XP including regulation and overtime and each correct solo quarter call 10 XP. Calls compare points scored in that quarter, including any overtime in Q4. Replays do not earn board XP.</p>${actions(link('verify','Verify a draw'))}`)}
     ${box('4 · Find all four patterns',`<p>Direct wins 45% of the Green points for a period. Reverse the digits for 30%. Add 5 to each digit and wrap from 9 to 0 for 15%. Reverse that pair for 10%. A single square can earn several patterns.</p><p>Q1–Q4 are worth 200, 250, 200 and 250 points. Overtime adds 200. Playoff multipliers are 1.5×, 2×, 3.5× and 5×. Tap a game log row to explore its patterns. Only direct wins earn practice prizes.</p>${actions(link('rewards','Rewards'),link('season','Standings'))}`)}
     ${box('House boards',`<p>The simulated crowd brings the board to at least 95 occupied squares, or 97 at the VIP tiers of 100 credits and up. The house tops up to a full 100-square pool. Its allocation is 5% below 100 and 8% at VIP tiers. A VIP pass adds 5% to your direct hits from that allocation.</p><p>Prizes split 15%, 25%, 15% and 45%. A tie after regulation splits the last 45% equally between Q4 and overtime. Unclaimed hits go to the house.</p>${actions(link('wallet','Practice wallet'))}`)}
-    ${box('Community boards',`<p>Invite-only rooms require 97 squares. The host chooses a simulated crowd or real participants only. Below 50 credits the host gets 3% and house 2%. At 50 and above the host gets 5%. Mixed rooms reserve 3% for the house, which funds 3% extra on VIP hits. VIP-only rooms set aside 2% for the house and 3% for bonuses.</p><p>Unclaimed shares split 10% house, 5% host and 85% equally across occupied winning periods. If none qualify or shares are under one credit, that balance remains unawarded on this statement.</p>${actions(link('host','Host a board'))}`)}
+    ${box('Community boards',`<p>At 10 credits per square, 98 confirmed positions fund a full board. The House uses up to 20 of its 20 credits to cover the rest. Prizes stay at 950 and the host share stays at 30. Other tiers require 97 and use the funded amount. The host chooses a simulated crowd or real participants only. Below 50 credits the host gets 3% and house 2%. At 50 and above the host gets 5%. Mixed rooms reserve 3% for the house, which funds 3% extra on VIP hits. VIP-only rooms set aside 2% for the house and 3% for bonuses.</p><p>A 10-credit House hit is set aside for review. On other community tiers, reserve shares split 10% house, 5% host and 85% equally across occupied winning periods. If none qualify or shares are under one credit, that balance remains unawarded on this statement.</p>${actions(link('host','Host a board'))}`)}
     </div>
     ${box('Friendly challenges',`<p>Share a challenge to compare picks on a friend’s device. Each new link gives the recipient a fresh local draw for both sets of picks. Your original scores stay on your device. Legacy links can replay an older result.</p><p>The daily matchup is the same for everyone. Each device draws its own game. To play in a hosted room, open the Lounge and choose Host Private Daily. For two players, choose Host one friend. If calls are on, everyone seals a prediction or passes before the host plays the quarter. Correct calls break ties on direct hits.</p>${actions(link('lounge','Compare picks'),link('host','Host a board'))}`)}
     ${box('Beat the crew',`<p>Challenge one of the twelve guides in a free solo game. Each rival commits to three picks and four quarter calls before the draw. Both sides can hold the same square. Rust diamonds reveal rival picks after lock. Direct hits decide the game. If you make at least one call, correct calls break a tie. The result earns regular board XP with no entry or prize pool.</p><button class="secondary" data-action="duels">Pick an opponent</button>`)}
