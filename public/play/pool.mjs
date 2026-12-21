@@ -13,8 +13,12 @@ export function terms(tier, community = false, vipOnly = false) {
   const house = community ? (premium && !vipOnly ? 3 : 2) : (premium ? 8 : 5);
   const vip = community ? (premium ? 3 : 0) : 5;
   const reserved = community && premium && vipOnly ? 3 : 0;
+  // Only the ten-credit community example has an agreed full-pool guarantee.
+  // Store the version in each room so an older room keeps its original terms.
+  const covered = community && tier === 10;
   return {
-    tier, community, min: community || premium ? 97 : 95,
+    tier, community, min: covered ? 98 : community || premium ? 97 : 95,
+    ...(covered ? { coverage:'full-pool-v1' } : {}),
     vipOnly: premium && (!community || vipOnly),
     house, host, vip, reserved, players: 100 - house - host - reserved,
   };
@@ -23,11 +27,14 @@ export function terms(tier, community = false, vipOnly = false) {
 export function estimate(rules, fill) {
   if (!Number.isInteger(fill) || fill < 0 || fill > 100) throw new RangeError('Invalid fill count');
   const paid = fill * rules.tier * 100;
-  const gross = rules.community ? paid : rules.tier * 10000;
+  const full = !rules.community || (rules.coverage && fill>=rules.min);
+  const gross = full ? rules.tier * 10000 : paid;
+  const house = gross * rules.house / 100;
   return {
     gross, paid, guarantee: gross - paid, ready: fill >= rules.min,
     playerPool: gross * rules.players / 100,
-    host: gross * rules.host / 100, house: gross * rules.house / 100,
+    host: gross * rules.host / 100, house,
+    ...(rules.coverage ? {houseAfterCover:house-(gross-paid)} : {}),
     reserved: gross * rules.reserved / 100,
   };
 }
@@ -70,6 +77,12 @@ export function seating(seed, players, fill, vipOnly = false) {
   return seats;
 }
 
+// The receipt already balances carry within gross. On covered boards all
+// carry funds occasional bonuses. Other tiers can have unrelated carry.
+export function bonusPoolContribution(rules, statement) {
+  return rules.coverage ? statement.carry : 0;
+}
+
 // Direct hits only. Unclaimed community shares settle once, after the final.
 // A quarter won twice by the same seat counts twice in the equal split.
 export function settle(game, rules, players, fill) {
@@ -91,7 +104,9 @@ export function settle(game, rules, players, fill) {
     return { period, home, away, index, winner, base, bonus, shared: 0, total: winner ? base + bonus : 0 };
   });
   const won = lines.filter(line => line.winner);
-  if (rules.community && dead) {
+  // Pool every covered period prize in full, separately from coverage costs.
+  if (rules.coverage) carry = dead;
+  else if (rules.community && dead) {
     const [overhead, management, share] = portions(dead, [10, 5, 85]);
     house += overhead;
     host += management;

@@ -29,11 +29,11 @@ const plays = {
     'Let’s fill that board! One square gets each teammate in the game.',
     'Give everyone time to choose. One square is enough to join the draw.',
   ]],
-  fill: ['Short of 97','Check the rules',[
+  fill: ['More picks needed','Check the rules',[
     'The board needs more picks. Add players or have everyone edit picks so you can switch to Standard.',
-    'Players only requires 97 squares. Ask everyone to edit picks to enable a crowd change.',
+    'Players only needs more picks. Ask everyone to edit picks to enable a crowd change.',
     'Ask who wants more squares. If the group prefers fewer, everyone can edit picks so you can add a crowd.',
-    'Almost there! Reach 97 picks together or have everyone edit picks to bring in the crowd.',
+    'Almost there! Reach the minimum together or have everyone edit picks to bring in the crowd.',
     'Pause before kickoff. You can wait for more picks or ask everyone to edit so you can change the crowd.',
   ]],
   ready: ['Ready check','Ready up',[

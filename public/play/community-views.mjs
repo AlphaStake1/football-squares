@@ -1,4 +1,4 @@
-import { fmt, estimate, tiers } from './pool.mjs'
+import { bonusPoolContribution, fmt, estimate, terms, tiers } from './pool.mjs'
 import { announcements, reactions, colors, boosts, roomCalls } from './room-options.mjs'
 import { alerts, goals, groups, stages, preview, balance, roomSummary, hostStats, allowance, seatCap, personalCap, openSeats, maxFill } from './community-data.mjs'
 import { fixturesForWeek, getFixture, rounds } from './season-fixtures.mjs'
@@ -59,12 +59,16 @@ function who(ctx) {
     ${marker ? `<div class="cm-mark">${markerHTML(marker,34)}${toggle('showMarker','Show my public marker',showMarker)}</div>` :
     '<p class="cm-note">Private art stays on this device. Your squares will use numbers.</p>'}`
 }
-const sheet = (r, split) => `<div class="cm-meter" aria-hidden="true">
+const sheet = (r, split) => r.coverage && !split.ready ?
+  '<p class="cm-note">Need '+(r.min-split.paid/(100*r.tier))+' more for the full pool. No entry is charged below the minimum.</p>' :
+  `<div class="cm-meter" aria-hidden="true">
   <span style="flex:${r.players}"></span><span style="flex:${r.host}"></span><span style="flex:${r.house}"></span>
   ${r.reserved ? `<span style="flex:${r.reserved}"></span>` : ''}</div>
-  ${economics('Player pool · ' + r.players + '%', fmt(split.playerPool))}
+  ${economics('Period prizes · ' + r.players + '%', fmt(split.playerPool))}
   ${economics('Host · ' + r.host + '%', fmt(split.host))}
   ${economics('House · ' + r.house + '%', fmt(split.house))}
+  ${r.coverage ? economics('House covers '+split.guarantee/(r.tier*100)+' squares',fmt(split.guarantee)) +
+    economics('House left after coverage',fmt(split.houseAfterCover)) : ''}
   ${r.reserved ? economics('VIP reserve · ' + r.reserved + '%', fmt(split.reserved)) : ''}
   ${r.vip && !r.reserved ? '<p class="cm-note">VIP direct hits add 3% of that prize from the house share.</p>' : ''}`
 
@@ -72,7 +76,7 @@ function projected(ctx) {
   const { form } = ctx
   const split = preview(form)
   return `<div class="cm-sticker" style="--room:${roomColor(form.color)}">
-      <span class="cm-kicker">Projected room pool</span><strong>${fmt(split.gross)}</strong>
+      <span class="cm-kicker">Projected room pool</span><strong>${split.ready ? fmt(split.gross) : 'Waiting'}</strong>
       <span>Practice credits · ${split.real} player + ${split.crowd} simulated squares</span></div>
     ${sheet(split.rules,split)}
     <div class="cm-pair">
@@ -83,7 +87,8 @@ function projected(ctx) {
       Array.from({length:form.count+1},(_,i)=>i),form.vipCount) : ''}
     ${toggle('allCheered','Everyone cheers',form.allCheered)}
     ${economics('Extra per player', '+' + fmt(split.bonus) + ' credits')}
-    <p class="cm-note">${split.ready ? 'This example meets the 97-square minimum.' : 'Below 97. Add player squares or a simulated crowd.'}
+    <p class="cm-note">${split.ready ? 'This meets the '+split.rules.min+'-square minimum.' : 'Below '+split.rules.min+'. Add picks or a simulated crowd.'}
+      ${split.rules.coverage ? 'At cutoff, the House covers up to two squares. The full pool stays at 1,000. If a House square wins, its entire prize goes into the bonus pool for occasional payouts.' : ''}
       Estimates change with participation. No game credits have a cash value.</p>`
 }
 
@@ -120,7 +125,7 @@ export function setup(ctx) {
         ${field('cap','Limit per player',caps,form.cap)}
         ${field('boost','Simulated crowd',friend ? boosts.slice(0,2) : boosts,form.boost)}
       </div>
-      <p class="cm-note">${capCopy(form.cap)} ${crowdCopy(form.boost,form.cap)}</p>
+      <p class="cm-note">${capCopy(form.cap)} ${crowdCopy(form.boost,form.cap,terms(form.tier,true,form.vipOnly))}</p>
       ${impossible ? '<p class="cm-warning">For Players only, set a limit of at least five or choose a simulated crowd.</p>' : ''}
       ${premium ? toggle('vipOnly','VIP members only',form.vipOnly) : ''}
       ${showUpgrade ? `<p>${passText} ${btn('go-season','Get a pass ↗','cm-link')}</p>` : ''}
@@ -148,10 +153,17 @@ function capCopy(cap = 5) {
   return cap <= 5 ? 'Each player can pick up to ' + selection(cap) + '.' :
     'Up to five picks per player, or ' + cap + ' with a free VIP pass.'
 }
-function crowdCopy(boost, cap = 5) {
+function ownership(r) {
+  const count = 100-r.fill
+  const assigned = !count ? 'Full board' : r.fill<r.rules.min ? (r.rules.min-r.fill)+' more needed' :
+    r.rules.coverage ? count+' House-covered' : count+' held in reserve'
+  return r.real+' player picks · '+r.crowd+' simulated · '+assigned
+}
+function crowdCopy(boost, cap, rules) {
   if (boost === boosts[1]) return 'Full stands fills every unclaimed square with a simulated player.'
-  if (boost === boosts[2]) return 'Players only requires 97 picks from real participants. You’ll need at least ' + Math.ceil(97/cap) + ' players.'
-  return 'Standard fills to at least 97 squares with a simulated crowd. Up to three squares can stay open.'
+  const details = rules.coverage ? ' At cutoff the House covers up to two remaining squares.' : ' Any remaining positions are held in reserve.'
+  if (boost === boosts[2]) return 'Players only needs '+rules.min+' picks. At least '+Math.ceil(rules.min/cap)+' people must participate at this cap.'+details
+  return 'Standard adds simulated players to reach '+rules.min+' squares.'+details
 }
 
 function roomList(ctx) {
@@ -260,6 +272,7 @@ function analytics() {
       ${economics('Mean player fill',n ? (stats.squares/n).toFixed(1)+'%' : '—')}
       ${economics('Room host credits',fmt(stats.host))}
       ${economics('Group bonuses for you',fmt(stats.group))}
+      ${economics('House hits added to the bonus pool',fmt(stats.bonusPool))}
     </div>
     <p>${n ? 'Ask OC Phil for ideas to reach the next participation bonus.' :
       'Host a board, play through the final and check the result to start your record.'}</p>
@@ -280,6 +293,7 @@ export function dashboard(ctx) {
     <p>${ctx.enabled ? 'Pick the matchup, share a private link and lead four quarters.' :
       'Try a room setup and see how the practice pool changes.'}</p></div>
     <div class="cm-tools">${ctx.enabled ? btn('paste','Join by link','cm-main') : ''}
+      <button type="button" class="cm-plain" data-go="series">Try multiple boards</button>
       ${btn('ask','Ask OC Phil ↗','cm-link')}</div></header>
     ${tabs}${panels[panel][1](ctx)}`
 }
@@ -292,7 +306,7 @@ export function joinView(ctx) {
     <div class="cm-kicker">Guest invitation · ${expiry(r.expires)}</div>
     <h1 tabindex="-1" data-cm-heading>${escape(r.title)}</h1><h2>${escape(matchup(roomPair(ctx,r)))}</h2>
     <p>${r.count} playing · ${vacancy(slots)} · ${r.rules.tier} practice credits per square</p>
-    <p>${r.seats===2 ? 'One host and one guest. ' : ''}${crowdCopy(r.boost, r.cap)} This matchup uses a new simulated draw.</p>
+    <p>${r.seats===2 ? 'One host and one guest. ' : ''}${crowdCopy(r.boost, r.cap, r.rules)} This matchup uses a new simulated draw.</p>
     ${r.calls ? `<div class="cm-agreement">
       <div class="cm-line"><strong>Sealed quarter calls</strong>${callInfo()}</div>
       <p class="cm-note">${callRules}</p>
@@ -389,7 +403,7 @@ function rankings(r) {
       }))}</tbody>
     </table>
     ${r.calls ? callHistory(r) : ''}
-    <p class="cm-note">${r.real} player picks · ${r.crowd} simulated · ${100-r.fill} open at kickoff</p>
+    <p class="cm-note">${ownership(r)}</p>
   </section>`
 }
 
@@ -400,7 +414,7 @@ function roster(ctx) {
     <div class="cm-line"><h2 tabindex="-1" data-cm-heading="standings">Players · ${r.players.length}</h2>
       <strong class="cm-kicker">${vacancy(openSeats(r))}</strong></div>
     <p class="cm-note">We hold one square for each player. Standings appear after kickoff.</p>
-    <p>${r.real} player picks · ${r.crowd} simulated · ${100-r.fill} open at kickoff</p>
+    <p>${ownership(r)}</p>
     <ul class="cm-roster">${join(r.players.map((p,i) => {
       const icon = publicMarker(p.marker)
       return `<li><div class="cm-member">
@@ -435,7 +449,7 @@ function lead(ctx) {
     ${!r.locked ? `<div class="cm-tools">${openSeats(r) ? btn('invite','Invite friends','cm-main') : '<strong>Room full</strong>'}
       ${btn('rotate','Renew link','cm-link')}</div>
       ${field('boostRoom','Crowd',r.cap < 5 || r.seats===2 ? boosts.slice(0,2) : boosts,r.boost,disabled(!canChange))}
-      <p class="cm-note">${canChange ? crowdCopy(r.boost,r.cap) : 'Ask everyone to edit their picks before changing the crowd.'}</p>` : ''}
+      <p class="cm-note">${canChange ? crowdCopy(r.boost,r.cap,r.rules) : 'Ask everyone to edit their picks before changing the crowd.'}</p>` : ''}
     ${coaching(ctx)}
     ${field('notice','Announcement',announcements,ctx.notice)}
     <div class="cm-tools">${btn('announce','Announce','cm-plain')}
@@ -458,7 +472,7 @@ function controls(r, reviewLineup) {
   const limit = seatCap(r)
   const canLock = r.count >= 2 && ready===r.count && r.fill >= r.rules.min
   const tip = r.count<2 ? 'Invite at least one more player.' :
-    r.fill < r.rules.min ? 'Need 97 player picks. Everyone must edit picks to change the crowd.' :
+    r.fill < r.rules.min ? 'Need '+r.rules.min+' player picks. Close at cutoff to cancel without a draw or charge.' :
     ready!==r.count ? 'Everyone must be ready.' :
     r.me===0 ? 'Lock to reveal digits.' : 'Waiting for the host to lock.'
   return `<section class="cm-panel cm-controls">
@@ -473,6 +487,7 @@ function controls(r, reviewLineup) {
       btn('clear','Clear','cm-link',disabled(!mine.picks.length))}
       ${r.me===0 && mine.ready ? btn('lock','Lock board →','cm-main',disabled(!canLock)) : ''}</div>
     <p class="cm-note">${ready}/${r.count} ready · ${tip}</p>
+    <p class="cm-note">All 100 player picks confirmed? The draw starts immediately. Otherwise the host sets the cutoff by locking.</p>
     ${reviewLineup && r.me===0 ? `<div class="cm-warning cm-review" role="alert">
       The room changed before kickoff. Review the players, picks and crowd before trying again.
       ${btn('jump-standings','Review players','cm-link')}</div>` : ''}
@@ -540,7 +555,7 @@ function scoring(r, pair, ctx) {
 function result(r, ctx) {
   const { statement:s } = r
   const amounts = balance(r)
-  const owner = row => !row.winner ? 'Unclaimed' : row.winner.crowd ? 'Simulated crowd' :
+  const owner = row => !row.winner ? (r.rules.coverage ? 'House · bonus pool' : 'Reserve') : row.winner.crowd ? 'Simulated crowd' :
     escape(r.players[row.winner.seat].name)
   return `<section class="cm-panel cm-recap">
     <div class="cm-line"><h2 tabindex="-1" data-cm-heading="final">Final statement</h2>${info('split','Explain the split')}</div>
@@ -568,7 +583,7 @@ function result(r, ctx) {
     <details data-cm-drawer="periods"><summary>Prizes by period · ${s.lines.length} results</summary>
       <div class="cm-statement">${join(s.lines.map(line => `<div>
       <strong>${line.period} · ${line.home}–${line.away}</strong>
-      <span>#${square(line.index)} · ${owner(line)}</span><strong>${fmt(line.total)}</strong>
+      <span>#${square(line.index)} · ${owner(line)}</span><strong>${fmt(r.rules.coverage && !line.winner ? line.base : line.total)}</strong>
       ${line.bonus || line.shared ? `<small>Includes ${fmt(line.bonus)} VIP and ${fmt(line.shared)} redistributed.</small>` : ''}
       </div>`))}</div>
     </details>
@@ -576,8 +591,11 @@ function result(r, ctx) {
       ${economics('All player awards',fmt(s.totals.reduce((a,b)=>a+b,0)))}
       ${economics('Simulated crowd',fmt(s.crowd))}
       ${economics('Host',fmt(s.host))}${economics('House',fmt(s.house))}
-      ${economics('Unallocated carry',fmt(s.carry))}${economics('Total',fmt(s.gross))}
-      <p class="cm-note">${fmt(s.dead)} unclaimed credits were divided at the final. See split rules for details.</p>
+      ${r.rules.coverage ? economics('Bonus pool contribution',fmt(bonusPoolContribution(r.rules,s))) : economics('Unallocated carry',fmt(s.carry))}
+      ${economics('Total',fmt(s.gross))}
+      <p class="cm-note">${r.rules.coverage ?
+        'The House contributed '+fmt(s.guarantee)+' of its share and kept '+fmt(s.houseAfterCover)+' after coverage. Each House hit funds occasional bonus payouts. Players and simulated crowd seats receive no share of those hits.' :
+        fmt(s.dead)+' reserve credits were divided at the final. See split rules for details.'}</p>
     </details>
     <div class="cm-tools">${btn('proof','Review draw','cm-link')}${btn('go-host','Return to host desk','cm-plain')}</div>
   </section>`
@@ -597,7 +615,7 @@ export function roomPage(ctx) {
   const r = ctx.room
   const { game, match:pair } = coachRoom(ctx)
   const focus = game.quarters[ctx.quarter] || game.quarters.at(-1) || null
-  const grid = ctx.grid({game,home:pair.home,away:pair.away,players:r.players,me:r.me,cursor:ctx.cursor,focus,locked:r.locked,regulation:ctx.regulation})
+  const grid = ctx.grid({game,home:pair.home,away:pair.away,players:r.players,me:r.me,cursor:ctx.cursor,focus,locked:r.locked,coveredPicks:r.coveredPicks,reserveLabel:r.rules.coverage?'House':'Reserve',regulation:ctx.regulation})
   const final = r.turn===4
   const jump = (key,label) => btn('jump-'+key,label,'cm-jump')
   return `<div class="cm-room" style="--room:${roomColor(r.color)}">
@@ -656,12 +674,12 @@ const guidance = {
     'Only seated players appear here. At the final, prizes include direct hits and any VIP or redistributed credits. Host shares and group bonuses are separate.'],
   split: ['How the pool works',
     'Only the direct square wins a period. The player pool splits 15%, 25%, 15%, 45%. If tied after four quarters, regulation Q4 and overtime split that last 45%.',
-    'At the final, unclaimed prizes split 10% to the house, 5% to the host and 85% equally across winning periods, including crowd wins. If no period wins or a share is under one credit, that portion remains unallocated.',
+    'At 10 credits the House fills up to two spots, guaranteeing 950 for prizes and 30 for the host. The entire prize from each House hit goes to the bonus pool for occasional payouts. Other tiers use the funded pool. Their reserve prizes split 10% to the house, 5% to the host and 85% equally across winning periods, including crowd wins. If no period wins or a share is under one credit, that portion remains unallocated.',
     'VIP-only rooms reserve 3% of the total for winning bonuses. In open rooms at tiers 50 and above, a VIP win gets 3% extra from the house. Group bonuses sit outside the pool.'],
   host: ['Leading the game',
     'Choose a title and nickname. Share your private invitation with people you trust. Each player chooses at least one square and taps Ready. The host can limit picks to 1–10. Standard players can pick up to five and VIP members up to ten.',
     'Each player starts with 5,000 room credits. At 1,000 per square, a limit over five raises that free starting balance for everyone to cover the limit.',
-    'At least two players and 97 filled squares are required. Standard adds simulated players to reach the minimum. Lock the board to reveal shuffled digits, then play each quarter.',
+    'At least two players are required. The minimum is 98 at 10 credits and 97 at other tiers. Standard adds simulated players. A confirmed sellout draws immediately. Otherwise the host locks at cutoff.',
     'One friend limits the room to two people. Choose quarter calls only if everyone can stay for each round. In that mode all remaining players must call or pass before you play each quarter.'],
   bonus: ['Earn more together',
     'Each additional player adds five practice credits per person, up to 20. If everyone cheers before the final, each player gets another 10. Simulated seats do not count.',
@@ -676,8 +694,9 @@ export function infoDialog(topic) {
     `<div class="cm-tools">${btn('dismiss','Got it','cm-main')}${btn('ask','Ask OC Phil ↗','cm-link')}</div>`]
 }
 export function drawDialog(r, verified) {
-  return ['Draw details', `<p>The room records a fingerprint before the first pick. After the final, this device checks that the revealed seed produces the same fingerprint, digits and scores. ${r.calls ? 'Quarter calls cannot change the draw.' : ''}</p>
+  return ['Draw details', `<p>${r.version===3 ? 'The first fingerprint covers the matchup and crowd seed. When every square is assigned, the room draws both score axes and saves a second fingerprint. At the final this device checks both and replays the scores.' : 'The room records a fingerprint before the first pick. After the final, this device checks that the revealed seed produces the same fingerprint, digits and scores.'} ${r.calls ? 'Quarter calls cannot change the draw.' : ''}</p>
     <span>SHA-256 fingerprint</span><code>${escape(r.digest)}</code>
+    ${r.axisDigest?'<span>Score axes at lock</span><code>'+escape(r.axisDigest)+'</code>':''}
     ${r.turn===4 ? `<strong>${verified ? 'Draw verified' : 'Draw not verified'}</strong>
       <p>Seed ${r.seed} · Match ${r.match}</p><code>Salt ${escape(r.salt)}</code>` :
       '<p>Seed and salt are revealed at the final.</p>'}
@@ -725,6 +744,7 @@ export function confirmDialog(action, name, pending = false, room = null) {
     '<p class="cm-warning">Your group bonus is pending. Cancel and retry the bonus before losing access to this result.</p>' : ''
   const review = action==='lock' && room ? `<div class="cm-lock-list">
     <strong>${room.count} players · ${escape(room.boost)} · ${room.crowd} simulated</strong>
+    <p>${ownership(room)}. Locking is the cutoff. All positions are assigned before the digits appear.</p>
     <ol>${join(room.players.map(p=>`<li>${escape(p.name)} · ${p.picks.map(square).join(', ')}</li>`))}</ol>
     </div>` : ''
   return [title, `${warning}<p>${body}</p>${review}<div class="cm-tools">${btn('dismiss','Cancel','cm-plain')}

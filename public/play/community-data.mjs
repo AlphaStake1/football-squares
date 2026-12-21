@@ -1,7 +1,7 @@
 import {
   boosts, colors, isRoomId, isKey, roomLifetime, roomPath, validLabel,
 } from './room-options.mjs'
-import { estimate, groupBonus, terms, tiers } from './pool.mjs'
+import { bonusPoolContribution, estimate, groupBonus, terms, tiers } from './pool.mjs'
 import { hostTone } from './community-coach.mjs'
 import { getFixture } from './season-fixtures.mjs'
 
@@ -75,13 +75,15 @@ export function access(id) {
   }
   const { key, secret, title, isHost } = record
   const digest = isKey(record.digest) ? record.digest : ''
-  return { id, key, secret, expires, title, isHost, digest }
+  const axisDigest = isKey(record.axisDigest) ? record.axisDigest : ''
+  return { id, key, secret, expires, title, isHost, digest, axisDigest }
 }
 export function remember({ id, key, secret }, room) {
   if (!isRoomId(id) || !isKey(key) || !isKey(secret) || !validLabel(room.title, 28)) return false
   // Explicit fields only. Never persist an invitation, roster, nickname, chat
   // history or a full API response. Room access is tied to this browser.
-  return put(roomKey + id, { key, secret, title: room.title, isHost: room.me === 0, digest: room.digest })
+  return put(roomKey + id, { key, secret, title: room.title, isHost: room.me === 0, digest: room.digest,
+    ...(isKey(room.axisDigest) ? {axisDigest:room.axisDigest} : {}) })
 }
 export function roomSummary() {
   const keys = new Set(session.keys())
@@ -103,7 +105,7 @@ export function preferences() {
   const result = {
     color: inList(colors, data.color), boost: inList(boosts, data.boost), tone:hostTone(data.tone),
     cap: integer(data.cap,10) && data.cap ? data.cap : 5,
-    tier: inList(tiers, data.tier), group: inList(groups, data.group),
+    tier: tiers.includes(data.tier) ? data.tier : 10, group: inList(groups, data.group),
     goal: inList(goals, data.goal), stage: inList(stages, data.stage), trained: data.trained === true,
   }
   for (const key of Object.keys(alerts)) result[key] = data[key] !== false
@@ -156,7 +158,7 @@ export function balance(room) {
 // Only anonymous aggregate metrics are retained for the host dashboard.
 // Keep a one-day set of finalized rooms to avoid counting a refreshed result.
 const statsKey = base + 'totals'
-const counters = ['finished','players','squares','crowd','host','group']
+const counters = ['finished','players','squares','crowd','host','group','bonusPool']
 function readStats() {
   const data = get(statsKey)
   const stats = {}
@@ -178,6 +180,7 @@ export function countFinish(room) {
   stats.crowd += room.crowd
   stats.host += room.statement.host
   stats.group += room.bonus
+  stats.bonusPool += bonusPoolContribution(room.rules,room.statement)
   seen.push(room.id)
   put(statsKey, { ...stats, seen })
   return true

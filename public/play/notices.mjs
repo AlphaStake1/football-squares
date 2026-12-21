@@ -14,10 +14,16 @@ const privacy = [
     'Access ends 24 hours after creation. A host can close the room earlier. A guest who leaves before kickoff gives up their seat. After kickoff, leaving removes the nickname and marker. The room keeps anonymous picks, sealed calls, VIP status and participation for scoring.',
     'To prevent a delayed request from reclaiming a seat, the room can keep up to 64 anonymous codes for departed guests. Renewing the invitation or starting the game clears these codes. The next departure at that limit renews the invitation automatically.',
     'On Netlify, room records are encrypted. The service removes expired records on access or during cleanup when another room opens. Encrypted records may remain longer during inactivity. The local practice server keeps rooms in memory. A restart or new deployment can end a room early.'],
+  ['Live Clubhouses',
+    'Anyone with your live invitation can see the preset room and add patches. The game removes the invitation from the address bar and sends its access details to this site’s Clubhouse service. This browser remembers clubs you follow and holds a separate leader key for clubs you start. Treat both the invitation and browser profile as private.',
+    'The service receives preset art, alias, activity, challenge choices and an anonymous code for each turn. It saves the settings, current and previous flags, turn receipts and a leader check in an encrypted record. Your pins, board activity and follow list stay on this device. A pending patch may stay in this tab until confirmed.',
+    'Live access lasts up to seven days. The leader can close the club earlier from the original browser. Expired records are removed on access or during cleanup when clubs open. Encrypted records can remain longer during inactivity. The local practice server forgets live clubs on restart. Unfollowing only removes your saved invitation.'],
   ['Artwork and coaching',
     'Marker studio processes drawings, signatures, images and short clips on your device. Saved prompt drafts stay in this browser. Apply font checks only the typeface you choose. Use a made-up signature. Locker links contain selected public artwork IDs and locker style. Custom designs stay local unless you share them yourself.',
     'Character guides use local rules and game state. The game does not send questions to an AI service. Anything you paste into another app follows that app’s policies.'],
   ['Challenges and copies',
+    'Practice series keep your board selections, simulated attendance, draws and results on this device. Replacing a finished series only clears that matchup. You can erase all local game data below.',
+    'Your saved club copies, last selection, pins and up to eight completed flags stay in this browser. A Pass the flag link shares one preset club name, leader alias, crest, public club code, venue, decorations, activity and patch pattern. Copies change independently. Your follow list stays private to this browser. Passing a flag grants no access to a private room.',
     'New challenge links share only your nickname, matchup, picks and any applicable pick limit. Each recipient plays an independent draw. These links contain no outcome seed. Older links may include a replay seed that reproduces the original draw. Sharing a completed legacy game also includes its replay seed.',
     'Recipients can read and forward links. Copying uses your clipboard. Downloads and copies can remain after you erase game data.'],
   ['Optional location and wallet',
@@ -26,7 +32,7 @@ const privacy = [
   ['Hosting',
     'Hosting providers such as Netlify or GitHub Pages may process IP addresses, browser information and other request data. Their logs and retention are separate from game saves. The game has no advertising trackers, third-party analytics scripts or mailing-list registration.'],
   ['Your controls',
-    'Change your nickname in My profile or remove a design in Marker studio. Choose Erase game data to clear Football Squares saves for this site in this browser profile. This cannot delete shared room records, hosting logs, downloaded files or other people’s copies.'],
+    'Change your nickname in My profile or remove a design in Marker studio. Choose Erase game data to clear Football Squares saves for this site in this browser profile. Close your live clubs and board rooms first. Erasing local data cannot delete shared room records, live flags, hosting logs, downloaded files or other people’s copies.'],
   ['Questions and contacts',
     pending,
     'The operator and monitored support and privacy contacts are still unknown. No public contact address is listed for this playtest.',
@@ -51,13 +57,13 @@ const terms = [
 export function notice(view) {
   const p=view==='privacy';
   return `<section class="guide-page notice-page">
-    <span class="eyebrow">Adult playtest · Updated December 14, 2026</span>
+    <span class="eyebrow">Adult playtest · Updated December ${p?'20':'14'}, 2026</span>
     <h1>${p?'Privacy notice':'Terms of play'}</h1>
-    <p class="lede">${p?'Solo play works in your browser. Private rooms share limited game data with the people you invite.':'Play for free, keep the competition friendly and use credits only inside this simulation.'}</p>
+    <p class="lede">${p?'Solo play works in your browser. Private rooms and live clubs share limited game data with people who have the invitation.':'Play for free, keep the competition friendly and use credits only inside this simulation.'}</p>
     <div class="note-body surface">${(p?privacy:terms).map(([h,...paragraphs],i)=>`<section><h2>${i+1}. ${h}</h2>${paragraphs.map(text=>`<p>${text}</p>`).join('')}</section>`).join('')}</div>
     ${p?`<section class="surface panel"><h2>Data on this device</h2>
       <p>Choose Save a summary to download aggregate scores, progress, points, VIP status and the practice balance. The summary excludes artwork, nicknames, account information, links and room access.</p>
-      <p><strong>Before erasing,</strong> use Close room for rooms you host or Leave room as a guest. Erasing removes your access keys. Save any artwork separately and close other game tabs first.</p>
+      <p><strong>Before erasing,</strong> use Close room for rooms you host or Leave room as a guest. Use Close live club for any club you started. Erasing removes your access keys. Save any artwork separately and close other game tabs first.</p>
       <div class="guide-actions"><button class="secondary" data-guide="export">Save a summary</button><button class="secondary erase" data-guide="erase">Erase game data</button></div>
       <p data-privacy-status role="status"></p></section>`:''}
     <div class="guide-actions"><button class="primary" data-go="board">Back to game</button>

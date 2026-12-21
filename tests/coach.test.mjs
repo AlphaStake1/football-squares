@@ -99,6 +99,8 @@ test('official hit arrays award only the current seat and preserve decimal Green
   assert.match(ask('my stats').body,/Level 4.*24 to the next level.*7 boards/)
   assert.match(ask('check my balance').body,/4,500\.25/)
   assert.match(ask('empty square',{rules:'community'}).body,/85%/)
+  assert.match(ask('Where do House hits go?',{rules:'community',tier:10}).body,/in full to the bonus pool/)
+  assert.match(ask('What is the bonus pool?').body,/occasional payouts/)
   assert.match(ask('show the board rules',{rules:'house',tier:100}).body,/97/)
 })
 

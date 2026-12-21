@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { notice } from '../public/play/notices.mjs'
 import { mountGuide } from '../public/play/guide.mjs'
+import { liveLifetime } from '../public/play/clubhouse-state.mjs'
 import { roomLifetime } from '../public/play/room-options.mjs'
 
 const privacy = notice('privacy')
@@ -10,11 +11,11 @@ const text = page => page.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 
 test('dated playtest pages retain numbered sections and existing navigation', () => {
   for (const [page, count, other, title] of [
-    [privacy, 10, 'terms', 'Terms of play'], [terms, 8, 'privacy', 'Privacy notice'],
+    [privacy, 11, 'terms', 'Terms of play'], [terms, 8, 'privacy', 'Privacy notice'],
   ]) {
     const sections = Array.from(page.matchAll(/<section><h2>(\d+)\. /g), m => Number(m[1]))
     assert.deepEqual(sections, Array.from({ length: count }, (_, i) => i + 1))
-    assert.match(page, /Adult playtest · Updated December 14, 2026/)
+    assert.ok(page.includes(`Adult playtest · Updated December ${page===privacy?20:14}, 2026`))
     assert.ok(page.includes(`data-go="${other}">${title}</button>`))
     assert.match(page, /data-go="board">Back to game/)
     assert.match(page, /data-go="support">Support draft/)
@@ -40,6 +41,15 @@ test('room disclosure distinguishes access expiry, cleanup, and what other playe
   assert.match(privacy, /sealed prediction or pass.*only whether you responded.*choice when the quarter advances/)
   assert.match(privacy, /same encrypted room record and access limit/)
   assert.match(privacy, /After kickoff, leaving removes the nickname and marker.*anonymous picks/)
+})
+
+test('live clubs disclose the guest link, leader access, seven-day window and separate copies', () => {
+  assert.equal(liveLifetime, 7 * 24 * 60 * 60 * 1000)
+  assert.match(privacy, /Anyone with your live invitation.*add patches.*separate leader key/)
+  assert.match(privacy, /current and previous flags.*encrypted record/)
+  assert.match(privacy, /seven days.*original browser.*Encrypted records can remain longer/)
+  assert.match(privacy, /Copies change independently/)
+  assert.match(privacy, /Close live club.*access keys/)
 })
 
 test('new challenge sharing is distinct from legacy replays and competition certification', () => {
