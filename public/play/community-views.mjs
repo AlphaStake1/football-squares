@@ -1,4 +1,4 @@
-import { fmt, estimate, terms, tiers } from './pool.mjs'
+import { bonusPoolContribution, fmt, estimate, terms, tiers } from './pool.mjs'
 import { announcements, reactions, colors, boosts, roomCalls } from './room-options.mjs'
 import { alerts, goals, groups, stages, preview, balance, roomSummary, hostStats, allowance, seatCap, personalCap, openSeats, maxFill } from './community-data.mjs'
 import { fixturesForWeek, getFixture, rounds } from './season-fixtures.mjs'
@@ -64,7 +64,7 @@ const sheet = (r, split) => r.coverage && !split.ready ?
   `<div class="cm-meter" aria-hidden="true">
   <span style="flex:${r.players}"></span><span style="flex:${r.host}"></span><span style="flex:${r.house}"></span>
   ${r.reserved ? `<span style="flex:${r.reserved}"></span>` : ''}</div>
-  ${economics('Player pool · ' + r.players + '%', fmt(split.playerPool))}
+  ${economics('Period prizes · ' + r.players + '%', fmt(split.playerPool))}
   ${economics('Host · ' + r.host + '%', fmt(split.host))}
   ${economics('House · ' + r.house + '%', fmt(split.house))}
   ${r.coverage ? economics('House covers '+split.guarantee/(r.tier*100)+' squares',fmt(split.guarantee)) +
@@ -88,7 +88,7 @@ function projected(ctx) {
     ${toggle('allCheered','Everyone cheers',form.allCheered)}
     ${economics('Extra per player', '+' + fmt(split.bonus) + ' credits')}
     <p class="cm-note">${split.ready ? 'This meets the '+split.rules.min+'-square minimum.' : 'Below '+split.rules.min+'. Add picks or a simulated crowd.'}
-      ${split.rules.coverage ? 'At cutoff, the House covers up to two squares. The full pool stays at 1,000. A House hit is held for review.' : ''}
+      ${split.rules.coverage ? 'At cutoff, the House covers up to two squares. The full pool stays at 1,000. If a House square wins, its entire prize goes into the bonus pool for occasional payouts.' : ''}
       Estimates change with participation. No game credits have a cash value.</p>`
 }
 
@@ -272,6 +272,7 @@ function analytics() {
       ${economics('Mean player fill',n ? (stats.squares/n).toFixed(1)+'%' : '—')}
       ${economics('Room host credits',fmt(stats.host))}
       ${economics('Group bonuses for you',fmt(stats.group))}
+      ${economics('House hits added to the bonus pool',fmt(stats.bonusPool))}
     </div>
     <p>${n ? 'Ask OC Phil for ideas to reach the next participation bonus.' :
       'Host a board, play through the final and check the result to start your record.'}</p>
@@ -554,7 +555,7 @@ function scoring(r, pair, ctx) {
 function result(r, ctx) {
   const { statement:s } = r
   const amounts = balance(r)
-  const owner = row => !row.winner ? (r.rules.coverage ? 'House · held for review' : 'Reserve') : row.winner.crowd ? 'Simulated crowd' :
+  const owner = row => !row.winner ? (r.rules.coverage ? 'House · bonus pool' : 'Reserve') : row.winner.crowd ? 'Simulated crowd' :
     escape(r.players[row.winner.seat].name)
   return `<section class="cm-panel cm-recap">
     <div class="cm-line"><h2 tabindex="-1" data-cm-heading="final">Final statement</h2>${info('split','Explain the split')}</div>
@@ -582,7 +583,7 @@ function result(r, ctx) {
     <details data-cm-drawer="periods"><summary>Prizes by period · ${s.lines.length} results</summary>
       <div class="cm-statement">${join(s.lines.map(line => `<div>
       <strong>${line.period} · ${line.home}–${line.away}</strong>
-      <span>#${square(line.index)} · ${owner(line)}</span><strong>${fmt(line.total)}</strong>
+      <span>#${square(line.index)} · ${owner(line)}</span><strong>${fmt(r.rules.coverage && !line.winner ? line.base : line.total)}</strong>
       ${line.bonus || line.shared ? `<small>Includes ${fmt(line.bonus)} VIP and ${fmt(line.shared)} redistributed.</small>` : ''}
       </div>`))}</div>
     </details>
@@ -590,9 +591,10 @@ function result(r, ctx) {
       ${economics('All player awards',fmt(s.totals.reduce((a,b)=>a+b,0)))}
       ${economics('Simulated crowd',fmt(s.crowd))}
       ${economics('Host',fmt(s.host))}${economics('House',fmt(s.house))}
-      ${economics(r.rules.coverage?'Held for review':'Unallocated carry',fmt(s.carry))}${economics('Total',fmt(s.gross))}
+      ${r.rules.coverage ? economics('Bonus pool contribution',fmt(bonusPoolContribution(r.rules,s))) : economics('Unallocated carry',fmt(s.carry))}
+      ${economics('Total',fmt(s.gross))}
       <p class="cm-note">${r.rules.coverage ?
-        'The House contributed '+fmt(s.guarantee)+' of its share and kept '+fmt(s.houseAfterCover)+' after coverage. House hits are held separately, with no recipient decided.' :
+        'The House contributed '+fmt(s.guarantee)+' of its share and kept '+fmt(s.houseAfterCover)+' after coverage. Each House hit funds occasional bonus payouts. Players and simulated crowd seats receive no share of those hits.' :
         fmt(s.dead)+' reserve credits were divided at the final. See split rules for details.'}</p>
     </details>
     <div class="cm-tools">${btn('proof','Review draw','cm-link')}${btn('go-host','Return to host desk','cm-plain')}</div>
@@ -672,7 +674,7 @@ const guidance = {
     'Only seated players appear here. At the final, prizes include direct hits and any VIP or redistributed credits. Host shares and group bonuses are separate.'],
   split: ['How the pool works',
     'Only the direct square wins a period. The player pool splits 15%, 25%, 15%, 45%. If tied after four quarters, regulation Q4 and overtime split that last 45%.',
-    'At 10 credits the House fills up to two spots, guaranteeing 950 for prizes and 30 for the host. Any House hit stays unallocated for review. Other tiers use the funded pool. Their reserve prizes split 10% to the house, 5% to the host and 85% equally across winning periods, including crowd wins. If no period wins or a share is under one credit, that portion remains unallocated.',
+    'At 10 credits the House fills up to two spots, guaranteeing 950 for prizes and 30 for the host. The entire prize from each House hit goes to the bonus pool for occasional payouts. Other tiers use the funded pool. Their reserve prizes split 10% to the house, 5% to the host and 85% equally across winning periods, including crowd wins. If no period wins or a share is under one credit, that portion remains unallocated.',
     'VIP-only rooms reserve 3% of the total for winning bonuses. In open rooms at tiers 50 and above, a VIP win gets 3% extra from the house. Group bonuses sit outside the pool.'],
   host: ['Leading the game',
     'Choose a title and nickname. Share your private invitation with people you trust. Each player chooses at least one square and taps Ready. The host can limit picks to 1–10. Standard players can pick up to five and VIP members up to ten.',

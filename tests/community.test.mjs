@@ -195,7 +195,20 @@ test('settings are allowlisted, anonymous analytics count a host final once',()=
   assert.equal(countFinish({...room,id:seat.id,me:1}),false)
   assert.equal(countFinish({...room,id:seat.id}),true)
   assert.equal(countFinish({...room,id:seat.id}),false)
-  assert.deepEqual(hostStats(),{finished:1,players:2,squares:3,crowd:94,host:1455,group:1500})
+  assert.deepEqual(hostStats(),{finished:1,players:2,squares:3,crowd:94,host:1455,group:1500,bonusPool:0})
+})
+
+test('the host record adds each room contribution once and keeps wallet bonuses separate',()=>{
+  const final={...room,id:seat.id,rules:{tier:10,coverage:'full-pool-v1'},
+    statement:{totals:[0,0],host:3000,carry:14250}}
+  assert.equal(countFinish({...final,me:1}),false)
+  assert.equal(countFinish(final),true)
+  assert.equal(countFinish(final),false)
+  assert.equal(countFinish({...final,id:Date.now()+'-'+'f'.repeat(32)}),true)
+  assert.equal(hostStats().bonusPool,28500)
+  assert.equal(hostStats().host,6000)
+  assert.equal(hostStats().group,3000)
+  assert.equal(balance(final).wallet,room.bonus)
 })
 
 test('five optional coaching styles stay local and suggest only preset announcements',()=>{

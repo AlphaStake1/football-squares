@@ -1,7 +1,7 @@
 import {
   boosts, colors, isRoomId, isKey, roomLifetime, roomPath, validLabel,
 } from './room-options.mjs'
-import { estimate, groupBonus, terms, tiers } from './pool.mjs'
+import { bonusPoolContribution, estimate, groupBonus, terms, tiers } from './pool.mjs'
 import { hostTone } from './community-coach.mjs'
 import { getFixture } from './season-fixtures.mjs'
 
@@ -158,7 +158,7 @@ export function balance(room) {
 // Only anonymous aggregate metrics are retained for the host dashboard.
 // Keep a one-day set of finalized rooms to avoid counting a refreshed result.
 const statsKey = base + 'totals'
-const counters = ['finished','players','squares','crowd','host','group']
+const counters = ['finished','players','squares','crowd','host','group','bonusPool']
 function readStats() {
   const data = get(statsKey)
   const stats = {}
@@ -180,6 +180,7 @@ export function countFinish(room) {
   stats.crowd += room.crowd
   stats.host += room.statement.host
   stats.group += room.bonus
+  stats.bonusPool += bonusPoolContribution(room.rules,room.statement)
   seen.push(room.id)
   put(statsKey, { ...stats, seen })
   return true

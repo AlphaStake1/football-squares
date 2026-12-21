@@ -230,8 +230,8 @@ const topics = {
   recap:answer('monae',recap,['board','profile'],['Who won that quarter?','Show my stats']),
   result:answer('flags',(g,p) => ruling(g,p.quarter),['board','verify'],['What if a square is empty?','How does overtime work?']),
   empty:answer('flags',g => g.state.rules === 'community'
-    ? 'At 10 credits the House covers up to two squares. A House hit stays unallocated for review. For other community tiers, pool reserve credits at full time. The house gets 10%, the host 5% and occupied winning periods share 85%. If none were occupied or the share would be under one credit each, it stays unawarded on that statement.'
-    : 'On a house board, credits on an empty winning square return to the house. At 10 credits, community House hits stay unallocated for review. Other community tiers share most reserve awards with occupied winning periods.',
+    ? 'At 10 credits the House covers up to two squares. Each House hit goes in full to the bonus pool for occasional payouts. For other community tiers, pool reserve credits at full time. The house gets 10%, the host 5% and occupied winning periods share 85%. If none were occupied or the share would be under one credit each, it stays unawarded on that statement.'
+    : 'On a house board, credits on an empty winning square return to the house. On 10-credit community boards, the entire House hit goes to the bonus pool for occasional payouts. Other community tiers share most reserve awards with occupied winning periods.',
     ['verify','rules'],['Who won that quarter?','Show the board rules']),
   green:answer('flags',() => 'Only a direct hit can win practice credits. Four reads earn Green. With home 7 and away 3, forward is 7–3 and reverse is 3–7. Add five to each digit, wrapping after 9, to get 2–8 and 8–2. Their Green shares are 45%, 30%, 15% and 10%, in order.',
     ['verify','rewards'],['Who won that quarter?','How do awards split?']),
@@ -259,7 +259,7 @@ const topics = {
     const example = g.room && seats >= 2 && seats <= 20 ? `With ${seats} in this room, that could mean ${Math.min(20,(seats-1)*5)+10} each. ` : ''
     return `In an invite room, each additional player adds 5 practice credits per person, up to 20. Everyone cheers before the final? Add 10 each. ${example}Crowd seats don’t count. Each player must open the verified final before the room closes. Only this bonus goes to the local Wallet.`
   },['lounge','wallet'],['Help me host','How do group bonuses work?']),
-  hostShare:answer('phil',() => 'In a 5, 10 or 20 credit room, 95% goes to players, 3% to the host and 2% to the house. At 50 and up, the host gets 5%. Open rooms give players 92% and use the house’s 3% to boost VIP hits. VIP-only rooms split 90% players, 5% host, 2% house and 3% for bonuses.',
+  hostShare:answer('phil',() => 'In a 5, 10 or 20 credit room, 95% funds period prizes, 3% goes to the host and 2% to the house. At 10 credits, House hits fund the bonus pool. At 50 and up, the host gets 5%. Open rooms give players 92% and use the house’s 3% to boost VIP hits. VIP-only rooms split 90% players, 5% host, 2% house and 3% for bonuses.',
     ['host','rules'],['How are awards split?','What if a square is empty?']),
   rooms:answer('phil',g => g.state.roomsEnabled
     ? 'Invite 2–20 players. Share the link privately and have everyone pick a square, then tap Ready. At 10 credits, reach 98. Other tiers need 97. A confirmed sellout locks immediately. Standard crowd fills to the minimum. Links admit anyone who has them before kickoff. Rooms last up to 24 hours.'
@@ -359,6 +359,7 @@ const patterns = [
   ['keyboard',/\b(keyboard|key commands?|accessibility|screen reader|arrow keys?)\b/],
   ['contact',/\b(contact|tickets?|newsletter|feedback|support draft|send a message|suggestion|business inquiry|evaluation|calendar|rss)\b/],
   ['resume',/\b(saved boards?|active boards?|my boards|continue my game|resume|switch games?)\b/],
+  ['empty',/\b(house[ -](?:hits?|covered|squares?|positions?|wins?)|bonus pool)\b/],
   ['huddle',/\b(huddle bonus|extra credits|cheer\w*)\b/],
   ['hostShare',/\b(host (?:share|fee|cut|split)|room split|room fees?|community split)\b/],
   ['rooms',/\b(rooms?|room code|lobby|online|invite code)\b/],

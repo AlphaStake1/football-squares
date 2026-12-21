@@ -77,6 +77,12 @@ export function seating(seed, players, fill, vipOnly = false) {
   return seats;
 }
 
+// The receipt already balances carry within gross. On covered boards all
+// carry funds occasional bonuses. Other tiers can have unrelated carry.
+export function bonusPoolContribution(rules, statement) {
+  return rules.coverage ? statement.carry : 0;
+}
+
 // Direct hits only. Unclaimed community shares settle once, after the final.
 // A quarter won twice by the same seat counts twice in the equal split.
 export function settle(game, rules, players, fill) {
@@ -98,8 +104,7 @@ export function settle(game, rules, players, fill) {
     return { period, home, away, index, winner, base, bonus, shared: 0, total: winner ? base + bonus : 0 };
   });
   const won = lines.filter(line => line.winner);
-  // A covered hit is held apart. Spending it or distributing it is an
-  // unresolved product decision. It never offsets the cost of coverage.
+  // Pool every covered period prize in full, separately from coverage costs.
   if (rules.coverage) carry = dead;
   else if (rules.community && dead) {
     const [overhead, management, share] = portions(dead, [10, 5, 85]);

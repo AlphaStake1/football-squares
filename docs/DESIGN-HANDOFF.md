@@ -39,7 +39,7 @@ These rules apply to **new ten-credit community boards** and the local practice 
 | 99 | 1 | 1,000 | 950 | 30 | 10 |
 | 100 | 0 | 1,000 | 950 | 30 | 20 |
 
-At 98, the two vacant positions use the entire 20-credit House allocation. The host's 30 stays separate. A **House hit is unallocated** in this example. The display records it for review. No policy for who should receive those prizes has been selected. The figures above omit costs and separate participation bonuses.
+At 98, the two vacant positions use the entire 20-credit House allocation. The host's 30 stays separate. **Each House hit contributes its entire period prize to a pool for occasional bonus payouts.** This includes repeated hits and overtime. No share goes to the board’s players or simulated crowd, the host, or the House to offset coverage. The playtest records each contribution on the receipt. The hosting record totals verified finals viewed as host in that browser. Local practice series use separate sample credits. The figures above omit costs and separate participation bonuses.
 
 In a series, use **Cancel at cutoff** below 98. Only that board cancels. A players-only invite room below the threshold refuses to start. Its host may continue collecting picks or close the room. When simulation is enabled, the service clearly labels its crowd seats. Only confirmed human sellouts trigger early automatic locking. The server fixes the seating seed at room creation, generates the axes at lock and generates each quarter on advance. The final receipt checks both fingerprints and the scoring replay.
 
@@ -73,7 +73,6 @@ Run `node tools/local.mjs` from the repository root with Node 22 or later. These
 | --- | --- |
 | Where should returning players land? | Resume the last board versus My boards. Measure time to find one specific player's last two results. |
 | What should happen when attendance is just short? | Compare the clarity of cancel, extend and close wording. Preserve the agreed threshold and hidden digits. |
-| What if a House position wins? | Compare same-board sharing, rollover and a separate reserve. Explain eligibility, rounding, funding and the outcome if there is no next board. |
 | How many boards should open? | Compare manual opening and suggested opening with a cutoff buffer. Show who controls it, how to avoid fragmenting attendance and what happens to an unfinished last board. |
 | How should a follow work across devices? | Decide whether saved club copies can later become synchronized memberships. Explore leader verification, club transfers, private follows, per-club announcements, mute controls and blocking. |
 | What does a live flag need for a full season? | Evaluate renewal, guest moderation, deletion, accessibility and the return visit. |

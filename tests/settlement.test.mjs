@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, toggle, lock, quickPick, advance, restoreGame } from '../public/play/engine.mjs';
-import { groupBonus, portions, tiers, settle, estimate, terms, seating } from '../public/play/pool.mjs';
+import { bonusPoolContribution, groupBonus, portions, tiers, settle, estimate, terms, seating } from '../public/play/pool.mjs';
 import { periodResults } from '../public/play/scoring.mjs';
 import { readBank, enter, pay, awardBonus, refill } from '../public/play/bank.mjs';
 
@@ -78,6 +78,25 @@ test('ten-credit community guarantee never relies on a winning House position',(
   }
   assert.ok(held>0);
 });
+test('covered hits fund occasional bonuses in full, including repeated periods and overtime',()=>{
+  const rules=terms(10,true);
+  const digits=Array.from({length:10},(_,i)=>i);
+  const g={phase:'final',seed:2216,homeDigits:digits,awayDigits:digits,quarters:[
+    {home:3,away:0},{home:13,away:0},{home:17,away:0},
+    {home:23,away:20,regulation:{home:20,away:20}},
+  ]};
+  const players=[{picks:[7],vip:true}];
+  // The House covers indices 0 and 3. The player wins Q3 only.
+  assert.deepEqual(seating(g.seed,players,98).flatMap((s,i)=>s?[]:[i]),[0,3]);
+  const result=settle(g,rules,players,98);
+  assert.equal(bonusPoolContribution(rules,result),14250+23750+21375+21375);
+  assert.deepEqual(result.totals,[14250]);
+  assert.equal(result.host,3000);
+  assert.equal(result.houseAfterCover,0);
+  assert.ok(result.lines.every(line=>line.shared===0));
+  assert.equal(bonusPoolContribution(rules,settle(g,rules,players,100)),0);
+  assert.equal(bonusPoolContribution(terms(5,true),{carry:1234}),0);
+});
 test('practice journal prevents duplicate debits, duplicate grants and overdrafts',async()=>{
   const g=game(22), config={tier:1000,vip:true,fill:98};
   const paid=await Promise.all([enter(g,config,'Demo'),enter(g,config,'Demo')]);
@@ -107,6 +126,7 @@ test('rounding, dead shares and VIP awards balance for 12,000 final statements',
       const r=settle(g,rules,players,fill);
       assert.equal(r.gross,r.paid+r.guarantee);
       assert.equal(r.gross,r.totals[0]+r.house+r.host+r.crowd+r.carry);
+      assert.equal(bonusPoolContribution(rules,r),rules.coverage?r.dead:0);
       assert.equal(r.lines.reduce((n,l)=>n+l.base,0),r.playerPool);
       assert(r.house>=0 && r.host>=0 && r.carry>=0);
       if (r.dead) dead++;

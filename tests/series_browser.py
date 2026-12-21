@@ -99,6 +99,7 @@ def check(browser, url, width, captures=None):
     for _ in range(4):
         click("advance")
     expect(main).to_contain_text("Your result")
+    expect(main).to_contain_text("Bonus pool contribution")
     scene("result")
     page.locator('.series-page [data-go="active"]').click()
     expect(main.locator(".series-mini")).to_have_count(2)

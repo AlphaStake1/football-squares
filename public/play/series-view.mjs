@@ -1,7 +1,7 @@
 import { helmet } from './art.mjs'
 import { grid, teams, label } from './board.mjs'
 import { accountFor, capFor, confirmed, countFor, drawn, finished, rules, seriesKey, seriesStore, startSeries, stepSeries } from './series.mjs'
-import { fmt, seating } from './pool.mjs'
+import { bonusPoolContribution, fmt, seating } from './pool.mjs'
 import { periodResults } from './scoring.mjs'
 
 const status={draft:'Picking',waiting:'Confirmed · digits hidden',sold:'Sold out',covered:'House covered',cancelled:'Cancelled · no draw'}
@@ -88,9 +88,9 @@ function result(b) {
     <p>950 in prizes · 30 host · 20 House before coverage · ${fmt(r.houseAfterCover)} left after coverage</p>
     ${r.lines?`<p><strong>Your result · ${fmt(r.totals[0])} sample credits</strong></p>
       ${r.lines.map(line=>'<p>'+line.period+' · '+line.home+'–'+line.away+' · #'+label(line.index)+' · '+
-        (!line.winner?'House, held for review':line.winner.crowd?'Crowd':'You')+' · '+fmt(line.base)+'</p>').join('')}
-      ${r.carry?'<p>House hits held for review · '+fmt(r.carry)+'. No recipient selected.</p>':''}`:
-      '<p>One result per period. A House hit stays unallocated for review.</p>'}
+        (!line.winner?'House · bonus pool':line.winner.crowd?'Crowd':'You')+' · '+fmt(line.base)+'</p>').join('')}
+      <p>Bonus pool contribution · ${fmt(bonusPoolContribution(rules,r))} sample credits</p>`:
+      '<p>One result per period. Each House hit goes in full to the bonus pool for occasional payouts.</p>'}
   </section>`
 }
 
