@@ -1,5 +1,6 @@
 import { isKey, isRoomId } from './room-options.mjs'
 import { profileStore } from './profile-store.mjs'
+import { randomHex } from './proof.mjs'
 import { crestNames, decoration, emblems, venues } from './clubhouse-art.mjs'
 
 export const clubNames = ['Harbor Lights','Ridge Runners','Sunday Social','North End','Night Owls','Sunset Crew']
@@ -83,6 +84,26 @@ export function normalizeHouse(s) {
 }
 export const houseStore = profileStore(clubhouseKey, normalizeHouse)
 
+// Initialize only when showing a club selector. Reading the Locker or
+// inspecting saved seats should never create a new identity.
+export function readHouse() {
+  const profile=houseStore.read()
+  if(profile.club.tag)return profile
+  houseStore.write({...profile,club:{...profile.club,tag:randomHex(8),leader:0,crest:0}})
+  return houseStore.read()
+}
+
+// Expand the public suffix against the same set on every surface, including
+// the incoming club before it has been followed. Never shorten stored IDs.
+export function clubCode(club,profile,visitor=null) {
+  if(!club.tag)return ''
+  const tags=profile ? [profile.club.tag, visitor?.tag, ...profile.following.map(c=>c.tag),
+    ...profile.live.map(s=>s.id.slice(-16)), ...sampleClubs.map(c=>c.tag)] : []
+  let n=4
+  while(n<16 && tags.some(tag=>tag && tag!==club.tag && tag.endsWith(club.tag.slice(-n))))n+=2
+  return '#'+club.tag.slice(-n).toUpperCase()
+}
+
 // A follow saves the current copy to this device. A different incoming
 // version must be accepted explicitly. A link never grants editing rights.
 export function followClub(save,club,replace=false){
@@ -139,7 +160,7 @@ export function routeSequence(index) {
   const second=(first+1+(Math.floor(index/3)%2))%3
   return [emblems[first],emblems[second],emblems[(Math.floor(index/6)+2)%3]]
 }
-export function eventSheet(club,live=false) {
+export function eventSheet(club,live=false,profile) {
   const {game,name,patches,venue} = club
   const play = ['Pick a design and add it to our flag.',
     'Study the three symbols, hide the play and repeat the route.',
@@ -147,7 +168,7 @@ export function eventSheet(club,live=false) {
   const count = patches.length
   return [
     clubNames[name]+' · '+venues[venue]+' · '+programs[game],
-    ...(club.tag?['Club leader · '+leaders[club.leader]+' · '+crestNames[club.crest]+' crest · #'+club.tag.slice(-4).toUpperCase()]:[]),
+    ...(club.tag?['Club leader · '+leaders[club.leader]+' · '+crestNames[club.crest]+' crest · '+clubCode(club,profile)]:[]),
     'Invitation', 'Join our free '+programs[game]+' night. No squares or wallet needed.',
     'At kickoff',play+(live?' Open the same invitation on each device. Each accepted patch joins our shared flag.':' Take turns on one device or pass along the newest flag link after each turn.'),
     'Postgame',count+' of 100 patches on the flag. '+(count===100?'Celebrate with a copy of the completed flag!':'We have room for '+(100-count)+' more.'),

@@ -1,16 +1,12 @@
 import { badge, crestIcon, emblems } from './clubhouse-art.mjs'
-import { clubNames, houseStore, leaders, liveSeat, patchNames, readPass, sampleClubs } from './clubhouse-state.mjs'
+import { clubCode, clubNames, houseStore, leaders, liveSeat, patchNames, readHouse, readPass, sampleClubs } from './clubhouse-state.mjs'
 
 const title = key => patchNames[emblems.indexOf(key)]
-function clubMenu(current,groups){
+function clubMenu(current,groups,profile,visitor){
   const clubs=groups.flatMap(g=>g.items)
   const row=item=>{
     const {club,subtitle}=item
-    let n=4
-    if(club.tag){
-      while(n<16 && clubs.some(({club:c})=>c.tag && c.tag!==club.tag && c.tag.slice(-n)===club.tag.slice(-n)))n+=2
-    }
-    const code=club.tag?' · #'+club.tag.slice(-n).toUpperCase():''
+    const code=club.tag?' · '+clubCode(club,profile,visitor):''
     return crestIcon(club.crest??club.name)+'<span class="ch-id"><strong>'+clubNames[club.name]+
       '</strong><small>'+subtitle+code+'</small></span>'
   }
@@ -45,6 +41,14 @@ function menuKeys(e){
 }
 
 export function enableClubMenus(){
+  // On phones the list expands in the page. Reveal it above the fixed tabs
+  // without moving keyboard focus or resetting an already focused option.
+  document.addEventListener('toggle',e=>{
+    const menu=e.target
+    if(!menu.open || !menu.matches('.ch-door .ch-switch') || !matchMedia('(max-width:760px)').matches)return
+    const target=menu.querySelector('[data-house-option]:focus') || menu
+    target.scrollIntoView({block:'nearest'})
+  },true)
   function outside(e){
     for(const menu of document.querySelectorAll('.ch-switch[open]')){
       // WebKit can focus the enclosing main between pointerdown and click.
@@ -58,7 +62,7 @@ export function enableClubMenus(){
   document.addEventListener('keydown',menuKeys)
 }
 
-export function clubhousePicker(profile=houseStore.read(),selected=profile.active,visitor=null) {
+export function clubhousePicker(profile=readHouse(),selected=profile.active,visitor=null) {
   const following=profile.following
   const owner=liveSeat(profile,'home')
   const home=owner?readPass(owner.code):profile.club
@@ -74,14 +78,14 @@ export function clubhousePicker(profile=houseStore.read(),selected=profile.activ
     {label:'Following',items:following.map(c=>({...entry(c),subtitle:'Copy · '+leaders[c.leader]}))},
     {label:'My clubhouse',items:[{key:'home',club:home,subtitle:(owner?'Leader · Live':'My club')+(home.tag?' · '+leaders[home.leader]:'')}]},
     {label:'Explore sample clubs',items:examples.map(entry)},
-  ])
+  ],profile,visitor)
 }
 
 export function lockerPins() {
   const {pins,archive}=houseStore.read()
-  return `<div class="ch-locker">
-    <div><h2>Clubhouse pins</h2><p>${pins.length} of 3 designs · ${archive.length} finished flags on this device</p></div>
-    <div class="ch-keepsakes">${pins.map(k=>'<span aria-label="'+title(k)+'" role="img">'+badge(k)+'</span>').join('')}</div>
+  return `<div class="ch-locker st-subhead">
+    <div><h2>Clubhouse pins</h2><p>${pins.length} of 3 designs · ${archive.length} finished flags on this device</p>
+    ${pins.length?'<div class="ch-keepsakes">'+pins.map(k=>'<span>'+badge(k)+title(k)+' pin</span>').join('')+'</div>':''}</div>
     <button type="button" class="st-btn" data-go="clubhouse">${pins.length?'Visit clubhouse':'Make a free patch'}</button>
   </div>`
 }

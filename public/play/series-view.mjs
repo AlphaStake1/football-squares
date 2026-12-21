@@ -113,7 +113,7 @@ export function mountSeries(root,{arg,toast,show}){
       <div class="series-inputs"><label>Matchup<select data-series-input="match">${teams.map((_,i)=>'<option value="'+i+'" '+(match===i?'selected':'')+'>'+name(i)+'</option>').join('')}</select></label>
       <button class="secondary" data-go="active">My boards</button></div></div>
       <div class="series-tabs" role="group" aria-label="Boards for this game">${s.boards.map((board,i)=>
-        '<button class="secondary" data-series="board-'+i+'" aria-pressed="'+(i===current)+'">Board '+(i+1)+' · '+(board.state==='draft'?board.game.picks.length+' selected':board.state==='cancelled'?'Cancelled':confirmed(board)+' confirmed')+'</button>').join('')}</div>
+        '<button class="secondary" data-series="board-'+i+'" aria-pressed="'+(i===current)+'">Board '+(i+1)+' · '+(board.state==='draft'?board.game.picks.length+' selected':board.state==='cancelled'?'Cancelled':confirmed(board)+' confirmed · '+(drawn(board)?'Drawn':'Waiting'))+'</button>').join('')}</div>
       <div class="layout series-columns">${field}
       <div class="series-side"><section class="surface panel">${ticket(s,b,last)}</section>
       ${s.closed&&played?`<section class="surface panel"><h2>${played.phase==='final'?'Final':q?'After Q'+played.quarters.length:'Kickoff'}</h2>

@@ -1,5 +1,6 @@
 import { icon } from './art.mjs';
 import { clubhousePicker } from './clubhouse-nav.mjs';
+import { houseStore } from './clubhouse-state.mjs';
 import { getRewards, getFavorite } from './season.mjs';
 import { label, matchupName, teams, esc } from './board.mjs';
 import { fmt, estimate, terms } from './pool.mjs';
@@ -248,8 +249,12 @@ export function mountGuide(root,{view,book,boards,rooms,roomsEnabled,show,club,t
     }
     if(guide==='erase'){
       const active=rooms.length>0;
+      const live=houseStore.read().live.filter(seat=>seat.expires>Date.now());
+      const leader=live.some(seat=>seat.manager);
       show('Erase this device’s game data?',`<p>This permanently removes saved games, credits, progress, local artwork and any room keys. Close your live clubs and rooms before erasing their keys. Close other game tabs and download designs you want to keep.</p>
         ${active?`<p>${rooms.length} room(s) still have access here. Close or leave your rooms first. Erasing a key alone cannot remove shared room records.</p>${link('room','Manage rooms','secondary')}`:''}
+        ${live.length?`<p>${leader?'This browser holds the only leader key for a live club. Erasing it removes your ability to manage or close the club. Open Club leader to close it first.':'Erasing removes your saved live club invitations. You’ll need the original links to return.'} Erasing device data does not close a live club.</p>
+          <button class="secondary" data-go="clubhouse"${leader?' data-arg="home"':''}>${leader?'Manage my live club':'Review live clubs'}</button>`:''}
         <button class="primary" data-action="accept">Erase my local game data</button><button class="secondary" data-action="close">Cancel</button>`,()=>{
         try{
           const keys=Object.keys(localStorage).filter(k=>k.startsWith('football-squares.'));

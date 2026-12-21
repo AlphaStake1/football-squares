@@ -1,6 +1,6 @@
 # Football Squares playtest review
 
-The December 14, 2026 [Privacy notice and Terms of play](public/play/notices.mjs) describe the free adult playtest. The ten privacy sections, eight terms sections and browser controls describe the preview. They do not establish production policies or certify a competition.
+The [Privacy notice and Terms of play](public/play/notices.mjs) describe the free adult playtest. The privacy notice has 11 sections and was updated December 20, 2026. The terms have eight sections and were updated December 14, 2026. They do not establish production policies or certify a competition.
 
 ## To be confirmed before release
 
@@ -22,6 +22,7 @@ The notices describe the version with independent challenge draws, fresh solo dr
 - [ ] Start a fresh solo board. Check that the game draws separately at lock and each scoring period. A replay check cannot establish who played or certify a competition.
 - [ ] Use two test browsers in a room with calls enabled. Choose a prediction and a pass. Confirm that the other player sees participation only until the quarter advances, then sees each choice. Check the encrypted room record and test leaving before and after kickoff. Include stale requests and the invitation renewal at the departure limit.
 - [ ] Check that room access ends 24 hours after creation or earlier when closed. Inspect cleanup separately. Encrypted records can remain after expiry when the service is idle.
+- [ ] Start a live Clubhouse with no invite rooms. Check the leader warning in **Erase game data**, cancel, then use **Manage my live club** to close it. Check guest access after closure and separately at seven-day expiry.
 - [ ] Open **Privacy notice** and use **Save a summary**. Check that the download excludes nicknames, artwork, account information, links and room keys. Confirm that erasing also clears any emergency final in the practice journal. Try **Erase game data** with an active room and cancel. Close or leave the room before clearing a disposable browser profile’s game data. Confirm unrelated site data remains.
 - [ ] Open **Support draft**. Confirm that preparing, copying or saving a draft submits nothing. Check the links between both notices, support and the board on mobile and desktop.
 

@@ -83,8 +83,8 @@ export function lockerView(club, team, playing = false) {
       ${tier === 4 ? `<button class="st-btn st-plain" data-st="music" type="button" aria-pressed="${playing}">${playing ? 'Stop locker music' : 'Play locker music'}</button>` : ''}
     </div>
   </div>
+  ${lockerPins()}
   <div class="st-row st-subhead">
-    ${lockerPins()}
     <div><h2>Featured markers</h2><p>Choose up to three favorites for the shelf. Any of your markers can sign a square.</p></div>
     <div class="st-fields">
       <button type="button" class="st-btn" data-st="pick-feature">${icon('star')}Arrange shelf</button>

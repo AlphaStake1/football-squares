@@ -30,14 +30,36 @@ def check(browser, url, width, captures=None):
         return page.evaluate("k=>JSON.parse(localStorage.getItem(k))",KEY)
 
     page.goto(url+'#lounge')
+    trigger=page.locator('[data-house-switch]')
+    expect(trigger).to_contain_text('Pocket Ace · #')
+    home_tag=profile()['club']['tag']
+    if width<450:
+        trigger.tap()
+        page.wait_for_function("""() => {
+          const list=document.querySelector('.ch-options').getBoundingClientRect()
+          return list.height>0 && list.bottom<=document.querySelector('nav').getBoundingClientRect().top
+        }""")
+        page.keyboard.press('Escape')
+        expect(trigger).to_be_focused()
     page.locator('main [data-go="clubhouse"]').first.click()
     expect(page.locator('.fsq-house h1')).to_have_text('Harbor Lights')
+    assert profile()['club']['tag']==home_tag
     assert page.locator('nav [data-action]').evaluate_all('items=>items.map(b=>b.dataset.action)') == ['board','schedule','locker','lounge','arcade','more']
     scene('new')
+    page.evaluate('document.fonts.ready')
+    if width<450:
+        assert page.locator('[data-house=add]').evaluate("el=>el.getBoundingClientRect().bottom+scrollY<=document.querySelector('nav').getBoundingClientRect().top")
+        assert page.locator('.fsq-house button:visible, .nav button:visible, .foot button').evaluate_all(
+            "els=>els.every(el=>el.offsetWidth>=44 && el.offsetHeight>=44)")
     click('ball')
+    footer=page.locator('.ch-upnext')
+    top=footer.evaluate('e=>e.getBoundingClientRect().top+scrollY')
     page.locator('[data-house="add"]').focus()
     page.keyboard.press('Enter')
     expect(page.locator('.ch-step')).to_contain_text('Football pin')
+    expect(page.locator('.ch-line')).to_contain_text('Latest patch · Football')
+    assert abs(footer.evaluate('e=>e.getBoundingClientRect().top+scrollY')-top)<1
+    expect(page.locator('[data-house="repeat"]')).to_be_focused()
     assert profile()['pins']==['ball']
     click('leader')
     page.locator('[data-house-setting="name"]').select_option(index=1)
@@ -91,6 +113,7 @@ def check(browser, url, width, captures=None):
     assert profile()['club']==own
     page.locator('.fsq-house [data-go="locker"]').click()
     expect(page.locator('.ch-locker')).to_contain_text('3 of 3')
+    expect(page.locator('.ch-keepsakes span')).to_have_text(['Star pin','Bolt pin','Football pin'])
     page.goto(url+'#clubhouse=invalid')
     expect(page.locator('.ch-header')).to_contain_text('This device')
     assert profile()['club']==own
@@ -193,11 +216,22 @@ def check(browser, url, width, captures=None):
     expect(page.locator('.ch-stat.ch-accent')).to_contain_text('3 of 100')
     choose('3333333333337777')
     expect(page.locator('.ch-stat.ch-accent')).to_contain_text('1 of 100')
+    click('forget')
+    expect(page.locator('.ch-step')).to_contain_text('#337777')
+    click('cancel')
     if width==390:
         lounge=ctx.new_page()
         lounge.goto(url+'#lounge')
         other=lounge.locator('[data-house-switch]')
         expect(other).to_have_attribute('data-current','3333333333337777')
+        other.tap()
+        expect(lounge.locator('[data-house-option]')).to_have_count(5)
+        lounge.wait_for_function("""()=>document.querySelector('.ch-options').getBoundingClientRect().bottom
+                                      <=document.querySelector('nav').getBoundingClientRect().top""")
+        lounge.keyboard.press('End')
+        expect(lounge.locator('[data-house-option]').last).to_be_focused()
+        lounge.keyboard.press('Escape')
+        expect(other).to_be_focused()
         choose(blue)
         expect(other).to_have_attribute('data-current',blue)
         lounge.close()
@@ -214,6 +248,11 @@ def check(browser, url, width, captures=None):
              return orig.call(this,k,v)
            }""")
         visit=guest.new_page()
+        visit.goto(url+'#lounge')
+        temporary=visit.locator('[data-house-switch] small').inner_text()
+        assert 'Pocket Ace · #' in temporary
+        visit.goto(url+'#clubhouse')
+        expect(visit.locator('[data-house-switch] small')).to_have_text(temporary)
         visit.goto(shared)
         expect(visit.locator('.ch-step')).to_contain_text('Storage unavailable')
         visit.locator('[data-house=follow]').click()

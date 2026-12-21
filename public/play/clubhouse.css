@@ -56,7 +56,10 @@
 .fsq-house .ch-section-label {color:var(--club-text); font-size:13px; letter-spacing:0; font-weight:720}
 .fsq-house .ch-caption {color:var(--mist); font-weight:470; font-size:12px}
 .fsq-house .ch-deck {border-top:1px solid var(--club-line); padding-top:12px; display:grid; gap:6px}
-.fsq-house .ch-post {display:flex; align-items:center; justify-content:flex-start; gap:14px; padding:14px; border-radius:10px; background:#192a41}
+.fsq-house .ch-turn {display:grid; gap:12px; min-width:0}
+.fsq-house .ch-turn .ch-section-label {display:none}
+.fsq-house .ch-turn .ch-picker button {min-height:82px}
+.fsq-house .ch-post {display:flex; align-items:center; justify-content:flex-start; gap:14px; padding:3px 14px; min-height:82px; border-radius:10px; background:#192a41}
 .fsq-house .ch-post>svg {width:70px;flex-shrink:0}
 .fsq-house .ch-ticket {display:grid; gap:5px}
 .fsq-house .ch-ticket strong {font-weight:750; font-size:16px}
@@ -65,7 +68,13 @@
 .fsq-house .ch-caption span {white-space:normal}
 .fsq-house select,.fsq-house textarea {font:500 16px/1.35 var(--club-font); background:var(--ledge); color:var(--club-text); border:1px solid #6e859e; border-radius:10px; width:100%; min-width:0; padding:10px}
 .fsq-house .ch-result {color:var(--sea); font-weight:660}
-.fsq-house .ch-result:empty {display:none}
+.fsq-house .ch-feedback:has(.ch-result:only-child:empty) {display:none}
+.fsq-house .ch-turn + .ch-feedback {min-height:2lh}
+.fsq-house .ch-turn + .ch-feedback:has([data-house-sync]) {min-height:3lh}
+.fsq-house .ch-result:not(:empty) + .ch-tip {display:none}
+.fsq-house [data-house-sync] {display:block; color:var(--mist); font-size:13px; font-weight:650}
+.fsq-house:has([data-house-status=retry]) [data-house-sync] {color:var(--sun)}
+.ch-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .fsq-house .ch-gallery {display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .fsq-house .ch-gallery button {font-size:12px}
 .fsq-house .ch-gallery svg {display:block;width:65px}
@@ -73,6 +82,8 @@
 .fsq-house .ch-route span {display:grid;gap:3px;text-align:center;color:var(--sun)}
 .fsq-house .ch-route svg,.ch-keepsakes svg {display:block;width:44px;margin:auto}
 .ch-locker {width:100%; display:flex; flex-wrap:wrap; gap:12px;align-items:center;justify-content:space-between}
+.ch-keepsakes {margin-top:12px}
+.ch-keepsakes span {display:grid;justify-items:center;gap:4px;font-weight:700;font-size:14px}
 .ch-door {display:flex; align-items:center; justify-content:space-between;gap:10px}
 .ch-door>div {min-width:0; flex:1}
 .ch-door img {width:min(32%,150px);object-fit:contain}
@@ -102,6 +113,10 @@
 .ch-door .ch-switch {margin-top:12px;max-width:min(100%,330px)}
 .ch-door .ch-switch summary:focus-visible {outline-color:#ffc57c}
 .ch-door:has(.ch-switch[open]) {overflow:visible;position:relative;z-index:5}
+@media(max-width:760px){
+  .ch-switch .ch-options {position:static;margin-top:5px;max-height:none;overflow:visible}
+  .ch-switch :is(summary,button) {scroll-margin-block:8px}
+}
 @media(max-width:460px){.ch-door{flex-wrap:wrap}.ch-door img{display:none}}
 .fsq-house [data-house-status] {font-weight:700; color:var(--sun)}
 .fsq-house [data-house-status="live"] {color:var(--sea)}
@@ -119,13 +134,20 @@
   .fsq-house .ch-switch,.fsq-house .ch-roles,.fsq-house .ch-header .ch-row {width:100%;max-width:none}
   .fsq-house .ch-header .ch-row {gap:6px}
   .fsq-house .ch-header .ch-row button {flex:auto; padding-inline:7px}
-  .fsq-house h1 {font-size:28px}
-  .fsq-house .ch-header{gap:11px}
+  .fsq-house .ch-title {display:flex;flex-wrap:wrap-reverse;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:3px 8px}
+  .fsq-house h1 {font-size:26px;padding-top:0}
+  .fsq-house .ch-header{gap:6px;padding-block:8px}
+  .fsq-house .ch-switch summary {padding-block:6px}
+  .fsq-house .ch-switch summary .ch-switch-label {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .fsq-house .ch-switch summary .ch-id {grid-row:1/3}
+  .fsq-house .ch-room {gap:8px;padding-top:12px}
+  .fsq-house .ch-step {gap:10px;padding-block:12px}
+  .fsq-house .ch-turn {gap:7px}
   .fsq-house .ch-step,.fsq-house .ch-header,.fsq-house .ch-room,.fsq-house .ch-upnext{padding-left:13px; padding-right:13px}
   .fsq-house .ch-choices button {font-size:12px; padding-left:4px; padding-right:4px}
   .fsq-house .ch-choices:not(.ch-picker) button {flex-basis:27%}
-  .fsq-house .ch-post {gap:9px; padding:10px}
+  .fsq-house .ch-post {gap:9px; padding-inline:10px}
 }
 @media (pointer:coarse) {
-  .fsq-house .ch-roles button,.fsq-house .ch-choices button {min-height:44px}
+  .fsq-house button,.fsq-house select,.fsq-house .ch-roles button {min-height:44px;min-width:44px}
 }

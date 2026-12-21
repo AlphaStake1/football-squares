@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { clubFlag, emblems } from '../public/play/clubhouse-art.mjs'
 import { clubhousePicker } from '../public/play/clubhouse.mjs'
-import { followClub, unfollowClub, sampleClubs, contribute, freshClub, normalizeHouse, passCode, readPass, routeSequence, scoreQuestion, eventSheet } from '../public/play/clubhouse-state.mjs'
+import { clubCode, followClub, unfollowClub, sampleClubs, contribute, freshClub, normalizeHouse, passCode, readPass, routeSequence, scoreQuestion, eventSheet } from '../public/play/clubhouse-state.mjs'
 
 test('a design pass carries preset art and event settings only',()=>{
   const club={ ...freshClub(), venue:'film-room', name:5, game:2, extras:['cup','pennants'], patches:emblems,
@@ -17,6 +17,18 @@ test('a design pass carries preset art and event settings only',()=>{
     assert.deepEqual(normalizeHouse({club:{...club,...change}}).club,freshClub())
   }
   assert.doesNotMatch(clubFlag(['<img onload="">']),/<img|onload/)
+})
+
+test('miniature flags show progress while downloads retain every patch and contrasting laces',()=>{
+  const patches=Array(100).fill('ball')
+  const preview=clubFlag(patches,{preview:true})
+  assert.equal(preview.match(/<rect /g).length,100)
+  assert.ok(Buffer.byteLength(preview)<8192)
+  assert.doesNotMatch(preview,/scale\(\.56\)/)
+  const full=clubFlag(patches)
+  assert.equal(full.match(/scale\(\.56\)/g).length,100)
+  assert.match(full,/color="#253757".*stroke="#fff1ce"/)
+  assert.doesNotMatch(clubFlag(['<script>'],{preview:true}),/<script>/)
 })
 
 test('visiting a club never overwrites home art, and pins are unique, local collectibles',()=>{
@@ -68,6 +80,19 @@ test('versioned flag links identify a club without exposing any other club or fo
   assert.ok(old)
   assert.equal(followClub({},old),null)
   assert.deepEqual(normalizeHouse({club:old}).club,old)
+})
+
+test('the menu and event kit expand matching suffixes and include a visiting club',()=>{
+  const club={...sampleClubs[0],tag:'0000000011abcdef'}
+  const other={...club,tag:'0000000022abcdef'}
+  const home=normalizeHouse({club})
+  assert.equal(clubCode(club,home),'#CDEF')
+  assert.equal(clubCode(other,home,other),'#22ABCDEF')
+  assert.match(clubhousePicker(home,'home',other),/#11ABCDEF/)
+  const saved=followClub(home,other)
+  assert.match(eventSheet(club,false,saved),/crest · #11ABCDEF/)
+  assert.match(clubhousePicker(saved),/#22ABCDEF/)
+  assert.equal(clubCode(freshClub(),saved),'')
 })
 
 test('following two leaders keeps progress separate even for the same display names',()=>{

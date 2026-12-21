@@ -85,6 +85,8 @@ def check(browser, url, width, captures=None):
     click("confirm")
     click("fill-98")
     expect(main.locator(".series-ticket")).to_contain_text("8 confirmed in this matchup")
+    expect(main.locator('[data-series="board-0"]')).to_contain_text('Drawn')
+    expect(main.locator('[data-series="board-1"]')).to_contain_text('Waiting')
     hidden()
     page.reload()
     hidden()

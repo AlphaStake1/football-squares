@@ -1,8 +1,9 @@
 // Original illustrations. Only the three built-in patterns can produce SVG paths.
+const football = lace => `<g transform="rotate(-39)"><path d="M-12 0Q-1-14 12 0 1 14-12 0" fill="currentColor"/><path d="M-5 0H5M-3-2v4M0-2v4M3-2v4" stroke="${lace}" stroke-width="1.4"/></g>`
 const marks = {
   star: '<path d="m0-11 3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1z" fill="currentColor"/>',
   bolt: '<path d="M0-11h8L2-3h7L-6 12l3-10h-6z" fill="currentColor"/>',
-  ball: '<g transform="rotate(-39)"><path d="M-12 0Q-1-14 12 0 1 14-12 0" fill="currentColor"/><path d="M-5 0H5M-3-2v4M0-2v4M3-2v4" stroke="#132641" stroke-width="1.4"/></g>'
+  ball: football('#132641')
 }
 export const emblems = Object.keys(marks)
 export const venues = { skybox:'Skybox', tailgate:'Tailgate', 'film-room':'Film room' }
@@ -45,17 +46,27 @@ export function badge(key, paper = false) {
 }
 
 // The final empty spot is on the lower edge. This flag has no board owners or scoring digits.
-export function clubFlag(patches) {
+export function clubFlag(patches,{preview=false}={}) {
   const cloth = ['#27506b','#c7604c','#27837f','#e6aa57','#243552']
   const symbols = Array.from({length:100},(_,i)=>{
     const col=i%10, row=Math.floor(i/10), key=patches[i]
     const color=cloth[(row*7+col*3+col*row*11+Math.floor(row/2)*3)%cloth.length]
     const empty=!emblems.includes(key)
     const cell=empty ? '#0d192b' : color
+    // Small screens show progress. Give the next opening a solid border
+    // and a plus. The saved SVG below retains every individual design.
+    if(preview){
+      const x=35+col*18,y=49+row*18
+      const next=empty && i===patches.length
+      const style=next?'stroke="#ffe9aa" stroke-width="2.5"':empty?'stroke="#53647b"':'fill="'+color+'"'
+      return `<rect x="${x-8}" y="${y-8}" width="16" height="16" ${style}/>`+
+        (next?`<path d="M${x-5} ${y}h10m-5-5v10" stroke="#ffe9aa" stroke-width="3"/>`:'')
+    }
     const border=empty ? (i===patches.length?'#ffe9aa':'#5f6775') : '#fff5cc'
+    const symbol=key==='ball' && color===cloth[3]?football('#fff1ce'):mark(key)
     return `<g transform="translate(${35+col*18} ${49+row*18})">
       <rect x="-8.3" y="-8.3" width="16.6" height="16.6" rx="1.4" fill="${cell}" stroke="${border}" stroke-opacity="${empty?1:.45}" stroke-width="${empty?1.35:.6}" stroke-dasharray="2 1.35"/>
-      ${empty?(i===patches.length?'<path stroke="#ffd87c" d="M0-5V5M-5 0H5" stroke-width="2"/>':''):'<g transform="scale(.56)" color="'+(color===cloth[3]?'#253757':'#fff1ce')+'">'+mark(key)+'</g>'}
+      ${empty?(i===patches.length?'<path stroke="#ffd87c" d="M0-5V5M-5 0H5" stroke-width="2"/>':''):'<g transform="scale(.56)" color="'+(color===cloth[3]?'#253757':'#fff1ce')+'">'+symbol+'</g>'}
     </g>`
   }).join('')
   return `<svg viewBox="0 0 232 280" aria-hidden="true" fill="none">
@@ -66,7 +77,7 @@ export function clubFlag(patches) {
     <circle cx="6" cy="10" r="6" fill="#ffe3a7"/><circle cx="226" cy="10" r="6" fill="#ffe3a7"/>
     <path d="M31 29h62m46 0h62M85 237h14m36 0h14" stroke="#ce9154" stroke-width="2"/>
     <g transform="translate(116 29) scale(.75)" color="#ffd17b">${mark('ball')}</g>
-    ${symbols}
+    ${preview?'<g fill="#0d192b" stroke="#fff5cc" stroke-width="1.25">'+symbols+'</g>':symbols}
     <g transform="translate(116 238) scale(.85)" color="#ffd17b">${mark(patches.length===100 ? patches[99] : 'star')}</g>
   </svg>`
 }

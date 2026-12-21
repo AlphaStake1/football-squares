@@ -89,8 +89,17 @@ def watermarks(browser, url, touch=False):
         page.mouse.move(2, 2)
         assert visible() == []
         if touch:
+            expect(page.locator('.grid-tools .zoom-label')).to_be_visible()
+            assert page.locator('.grid-tools button').evaluate_all('els=>els.every(b=>b.offsetWidth>=44 && b.offsetHeight>=44)')
             squares.first.tap()
             expect(page.locator(".slot").first).to_contain_text("01")
+            assert page.locator('[data-action=lock]').evaluate(
+                "el=>el.getBoundingClientRect().bottom+scrollY<=document.querySelector('nav').getBoundingClientRect().top")
+            page.locator('.slots button').first.focus()
+            page.keyboard.press('Tab')
+            quick=page.locator('.ticket [data-action=quick]')
+            expect(quick).to_be_focused()
+            assert quick.bounding_box()['y']>page.locator('.slots').bounding_box()['y']
             assert visible() == []
             squares.last.tap()
             expect(page.locator(".slot").nth(1)).to_contain_text("100")

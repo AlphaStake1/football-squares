@@ -193,22 +193,25 @@ function sidebar(state,picks) {
     ${final?'<button class="secondary" data-action="lounge">Lounge</button>':`<button class="secondary" data-action="auto">${auto?'Pause':'Auto play'}</button>`}</div>`;
   const marker=config.next||getEquipped(), current=listMarkers().find(m=>m.id===marker);
   const plan=tier?estimate(terms(tier),config.fill):null;
+  const format=quickFormat(state);
+  const guidance=`<p>${picking?game.quickFive?
+    (n>3?`Remove ${n-3} ${n===4?'pick':'picks'} to switch back to Classic.`:'Quick Five gives both teams a late push in Q2 and Q4.'):
+    `Choose 1–${limit} squares. Lock in to reveal the digits.`:'Home digit first, then away.'}</p>`;
   return `<aside class="side">
     <section class="surface panel ticket">${summary}
       <div class="row"><h2>${party?esc(party.players[party.turn]?.name||party.players[0].name)+'’s picks':'Your picks'}</h2>
       ${picking && fixture && !rival && !state.replay?`<button class="textbutton tier-edit" data-action="tiers">Change tier ${icon('down',14)}</button>`:''}
-      ${quickFormat(state)}<span class="count" aria-live="polite">${n} / ${limit}</span></div>
+      ${format}<span class="count" aria-live="polite">${n} / ${limit}</span></div>
       ${game.version!==3?'<p><b>Legacy draw</b> · Replays the original simulation.</p>':''}
       ${state.replay?'<p><b>Free replay</b> · Your first result keeps its rewards.</p>':''}
       ${config.friendly&&!state.replay?'<p><b>Friendly challenge</b> · Compare picks separately from your weekly board.</p>':''}
       ${rival?`<p>Challenge from <strong>${esc(rival.name)}</strong></p>`:''}
       <div class="slots ${limit===10?'five ten':limit===5?'five':''}">${slots}</div>
-      <p>${picking?game.quickFive?
-        (n>3?`Remove ${n-3} ${n===4?'pick':'picks'} to switch back to Classic.`:'Quick Five gives both teams a late push in Q2 and Q4.'):
-        `Choose 1–${limit} squares. Lock in to reveal the digits.`:'Home digit first, then away.'}</p>
+      ${format?'':guidance}
       ${tier?`<button class="rate-row" data-action="receipt"><span>${tier} cr each · ${config.fill}/100 incl. crowd</span><b>${statement?fmt(statement.totals[0])+' cr won':fmt(plan.playerPool)+' cr pool'} ${icon('info',15)}</b></button>`:''}
       ${quarterCall(state,home,away)}
       <div class="ticket-actions">${controls}</div>
+      ${format?guidance:''}
       ${picking&&!party?`<div class="marker-line"><button class="marker-select" data-action="markers">${markerHTML(marker,34)}<span><small>Square marker</small><b>${esc(current?.name||'Choose a marker')}</b></span>${icon('down',16)}</button><button class="textbutton" data-action="studio">${icon('studio')} Studio</button></div>`:''}
     </section>
     ${duel?duelPanel(duel,game,state.calls):''}
