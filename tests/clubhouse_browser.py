@@ -30,6 +30,7 @@ def check(browser, url, width, captures=None):
         return page.evaluate("k=>JSON.parse(localStorage.getItem(k))",KEY)
 
     page.goto(url+'#lounge')
+    assert not page.evaluate("performance.getEntriesByType('resource').some(r=>r.name.endsWith('/clubhouse-enamel.mjs'))")
     trigger=page.locator('[data-house-switch]')
     expect(trigger).to_contain_text('Pocket Ace · #')
     home_tag=profile()['club']['tag']
@@ -52,11 +53,22 @@ def check(browser, url, width, captures=None):
         assert page.locator('.fsq-house button:visible, .nav button:visible, .foot button').evaluate_all(
             "els=>els.every(el=>el.offsetWidth>=44 && el.offsetHeight>=44)")
     click('ball')
+    expect(page.locator('[data-house=ball]')).to_have_accessible_name('Football')
+    picker_marks = page.locator('.ch-turn .ch-picker svg path').evaluate_all("paths=>paths.map(p=>p.getAttribute('d'))")
+    assert len(set(picker_marks))==3
+    def saved_pin(name):
+        expect(page.locator('.ch-post strong')).to_have_text(name+' pin')
+        expect(page.locator('.ch-post > svg')).to_have_attribute('aria-hidden','true')
+        assert page.locator('.ch-post > svg').bounding_box()['width']==70
+        assert page.locator('.ch-post #pinWell stop').evaluate_all(
+            "stops=>stops.map(s=>s.getAttribute('stop-color'))")==['#213B63','#13243E','#0B1628']
     footer=page.locator('.ch-upnext')
     top=footer.evaluate('e=>e.getBoundingClientRect().top+scrollY')
     page.locator('[data-house="add"]').focus()
     page.keyboard.press('Enter')
     expect(page.locator('.ch-step')).to_contain_text('Football pin')
+    saved_pin('Football')
+    expect(page.locator('.ch-sr[role=status]')).to_have_text('Football pin saved. 1 of 100 patches.')
     expect(page.locator('.ch-line')).to_contain_text('Latest patch · Football')
     assert abs(footer.evaluate('e=>e.getBoundingClientRect().top+scrollY')-top)<1
     expect(page.locator('[data-house="repeat"]')).to_be_focused()
@@ -83,6 +95,7 @@ def check(browser, url, width, captures=None):
     click('hide')
     for s in sequence: click('route-'+symbols[s.strip()])
     click('star');click('add')
+    saved_pin('Star')
     click('leader')
     page.locator('[data-house-setting="game"]').select_option(index=2)
     click('member')
@@ -91,6 +104,7 @@ def check(browser, url, width, captures=None):
     expect(page.locator('.ch-result')).to_contain_text('adding')
     click('answer-0')
     click('bolt');click('add')
+    saved_pin('Bolt')
     assert len(profile()['pins'])==3
     page.reload()
     expect(page.locator('#main .ch-stat.ch-accent, main .ch-stat.ch-accent').first).to_contain_text('3 of 100')
@@ -104,6 +118,8 @@ def check(browser, url, width, captures=None):
     page.goto(shared+'1'*98)
     click('add')
     expect(page.locator('.ch-step')).to_contain_text('complete')
+    expect(page.locator('.ch-pin svg > circle:last-of-type')).to_have_attribute('fill','#13243E')
+    expect(page.locator('.ch-pin svg g path')).to_have_attribute('d',picker_marks[1])
     assert len(profile()['archive'])==1
     with page.expect_download() as item:
         click('download')
@@ -114,6 +130,11 @@ def check(browser, url, width, captures=None):
     page.locator('.fsq-house [data-go="locker"]').click()
     expect(page.locator('.ch-locker')).to_contain_text('3 of 3')
     expect(page.locator('.ch-keepsakes span')).to_have_text(['Star pin','Bolt pin','Football pin'])
+    expect(page.locator('.ch-keepsakes [role=listitem]')).to_have_count(3)
+    assert page.locator('.ch-keepsakes svg g path').evaluate_all(
+        "paths=>paths.map(p=>p.getAttribute('d'))")==picker_marks
+    assert page.locator('.ch-keepsakes svg').evaluate_all(
+        "pins=>pins.every(p=>p.getBoundingClientRect().width===44 && p.querySelector('circle:last-of-type').getAttribute('fill')==='#13243E')")
     page.goto(url+'#clubhouse=invalid')
     expect(page.locator('.ch-header')).to_contain_text('This device')
     assert profile()['club']==own

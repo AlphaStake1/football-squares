@@ -14,7 +14,7 @@
 .fsq-house button:not(:disabled):hover {border-color:var(--sun); background-color:#263955}
 .fsq-house button:focus-visible,.fsq-house select:focus-visible,.fsq-house textarea:focus-visible {outline:3px solid var(--sea); outline-offset:2px}
 .fsq-house button[aria-pressed="true"] {color:#ffe1a5; border-color:#e8bd70; background:#382f27}
-.fsq-house button[aria-pressed="true"]::before {content:'✓'; font-weight:850}
+.fsq-house button[aria-pressed="true"]::before {content:'✓'; content:'✓' / ''; font-weight:850}
 .fsq-house button.ch-primary {background:var(--sun); border-color:var(--sun); color:#231808; font-weight:800; width:100%; min-height:47px; font-size:15px}
 .fsq-house button.ch-primary:not(:disabled):hover {background:#ffda8d}
 .fsq-house .ch-header, .fsq-house .ch-row {display:flex; align-items:center; justify-content:space-between; gap:13px; flex-wrap:wrap}
@@ -41,7 +41,7 @@
 .fsq-house .ch-scene>.ch-cup {width:11.5%;bottom:1.9%;left:38%;filter:drop-shadow(1px 1px 4px #261a24)}
 .fsq-house .ch-scene>.ch-pennants {width:26%;top:4%;left:41%}
 .fsq-house .ch-scene>.ch-pin {width:13%;left:10%;top:56%;filter:drop-shadow(0 3px 5px #100e1f)}
-.fsq-house .ch-scene>.ch-pin svg{display:block}
+.fsq-house .ch-scene>.ch-pin svg{display:block;width:100%}
 .fsq-house .ch-stat {font-size:13px; font-weight:660; font-variant-numeric:tabular-nums}
 .fsq-house .ch-line {display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap}
 .fsq-house .ch-meter {border-radius:5px; height:6px; margin-top:8px; background:#2e4560}
@@ -59,6 +59,8 @@
 .fsq-house .ch-turn {display:grid; gap:12px; min-width:0}
 .fsq-house .ch-turn .ch-section-label {display:none}
 .fsq-house .ch-turn .ch-picker button {min-height:82px}
+.fsq-house .ch-turn .ch-picker button svg {color:#fff1ce}
+.fsq-house .ch-pin svg,.fsq-house .ch-post>svg,.ch-keepsakes svg {height:auto;aspect-ratio:100/107}
 .fsq-house .ch-post {display:flex; align-items:center; justify-content:flex-start; gap:14px; padding:3px 14px; min-height:82px; border-radius:10px; background:#192a41}
 .fsq-house .ch-post>svg {width:70px;flex-shrink:0}
 .fsq-house .ch-ticket {display:grid; gap:5px}
@@ -82,8 +84,9 @@
 .fsq-house .ch-route span {display:grid;gap:3px;text-align:center;color:var(--sun)}
 .fsq-house .ch-route svg,.ch-keepsakes svg {display:block;width:44px;margin:auto}
 .ch-locker {width:100%; display:flex; flex-wrap:wrap; gap:12px;align-items:center;justify-content:space-between}
-.ch-keepsakes {margin-top:12px}
-.ch-keepsakes span {display:grid;justify-items:center;gap:4px;font-weight:700;font-size:14px}
+.st-root .ch-locker.st-subhead {margin-bottom:28px}
+.ch-keepsakes {margin-top:12px;gap:12px}
+.ch-keepsakes span {display:grid;flex:0 0 76px;justify-items:center;gap:4px;font-weight:700;font-size:14px;text-align:center}
 .ch-door {display:flex; align-items:center; justify-content:space-between;gap:10px}
 .ch-door>div {min-width:0; flex:1}
 .ch-door img {width:min(32%,150px);object-fit:contain}

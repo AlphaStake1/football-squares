@@ -1,4 +1,4 @@
-import { badge, crestIcon, emblems } from './clubhouse-art.mjs'
+import { crestIcon, emblems, lockerPin } from './clubhouse-art.mjs'
 import { clubCode, clubNames, houseStore, leaders, liveSeat, patchNames, readHouse, readPass, sampleClubs } from './clubhouse-state.mjs'
 
 const title = key => patchNames[emblems.indexOf(key)]
@@ -84,8 +84,8 @@ export function clubhousePicker(profile=readHouse(),selected=profile.active,visi
 export function lockerPins() {
   const {pins,archive}=houseStore.read()
   return `<div class="ch-locker st-subhead">
-    <div><h2>Clubhouse pins</h2><p>${pins.length} of 3 designs · ${archive.length} finished flags on this device</p>
-    ${pins.length?'<div class="ch-keepsakes">'+pins.map(k=>'<span>'+badge(k)+title(k)+' pin</span>').join('')+'</div>':''}</div>
+    <div><h2>Clubhouse pins</h2><p>${pins.length} of 3 designs · ${archive.length} finished flag${archive.length===1?'':'s'} on this device</p>
+    ${pins.length?'<div class="ch-keepsakes" role="list" aria-label="Clubhouse pins">'+pins.map(k=>'<span role="listitem">'+lockerPin(k)+title(k)+' pin</span>').join('')+'</div>':''}</div>
     <button type="button" class="st-btn" data-go="clubhouse">${pins.length?'Visit clubhouse':'Make a free patch'}</button>
   </div>`
 }

@@ -95,6 +95,11 @@ def shared(host, phone, tablet, url):
     assert profile(phone)['pins']==['ball']
     assert profile(tablet)['pins']==['star']
     assert profile(host)['pins']==[]
+    # Local confirmations use the persistent region. The observer receives
+    # one summary for both contributions without waiting to paint the flag.
+    for p, name in ((phone,'Football'),(tablet,'Star')):
+        expect(p.locator('.ch-sr[role=status]')).to_contain_text(name+' confirmed')
+    expect(host.locator('.ch-sr[role=status]')).to_have_text('2 new patches. 2 of 100 patches.',timeout=12500)
     click(phone,'repeat')
     click(tablet,'repeat')
     click(host,'leader')

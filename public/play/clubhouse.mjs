@@ -1,4 +1,5 @@
-import { badge, clubFlag, crestIcon, crestNames, decoration, emblems, motif, ornaments, venues } from './clubhouse-art.mjs'
+import { clubFlag, crestIcon, crestNames, decoration, emblems, lockerPin, motif, ornaments, patchSymbol, venues } from './clubhouse-art.mjs'
+import { enamelPin } from './clubhouse-enamel.mjs'
 import { clubhousePicker } from './clubhouse-nav.mjs'
 import { acceptSeat, forgetSeat, invitation, readInvite, requestClub, watchClub } from './live-club.mjs'
 export { clubhousePicker }
@@ -35,6 +36,7 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
   const root=document.createElement('div'), announcement=document.createElement('div')
   announcement.className='ch-sr'
   announcement.setAttribute('role','status')
+  announcement.setAttribute('aria-atomic','true')
   main.replaceChildren(root,announcement)
   const controller=new AbortController(), opts={signal:controller.signal}
   let state=readHouse()
@@ -47,9 +49,45 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
   const refresh=()=>{step='start';turnAt=undefined;route=[];detail='';message=''}
   const watch=watchClub({getSeat:()=>seat,onUpdate:receive,onStatus:connection,signal:controller.signal})
 
+  // Keep one polite output across panel replacements. Give focus changes and
+  // clearing a repeated result a separate update from the new text.
+  let noticeTimer, remoteTimer, remoteCount=0
+  function announce(text){
+    clearTimeout(noticeTimer)
+    announcement.textContent=''
+    noticeTimer=text?setTimeout(()=>{
+      announcement.textContent=text
+      noticeTimer=null
+    },60):null
+  }
+  function clearRemote(){
+    clearTimeout(remoteTimer)
+    remoteTimer=null
+    remoteCount=0
+  }
+  function queueRemote(count){
+    if(count<=0)return
+    remoteCount+=count
+    if(!remoteTimer)remoteTimer=setTimeout(reportRemote,10000)
+  }
+  function reportRemote(){
+    // Never replace an in-flight save or a pending connection notice.
+    if(working || noticeTimer){
+      remoteTimer=setTimeout(reportRemote,1000)
+      return
+    }
+    const total=remoteCount
+    clearRemote()
+    const n=club.patches.length
+    announce(total+' new patch'+(total===1?'':'es')+'. '+(n===100?'The flag is complete.':n+' of 100 patches.'))
+  }
+  controller.signal.addEventListener('abort',()=>{clearTimeout(noticeTimer);clearRemote()},{once:true})
+
   function sync(){
     state=houseStore.read()
+    const previous=seat
     seat=visitor?null:liveSeat(state,selected)
+    if(previous?.id!==seat?.id || previous?.round!==seat?.round)clearRemote()
     club=visitor || (seat?readPass(seat.code):saved(state))
     if(!club){
       selected='home'
@@ -116,7 +154,7 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
     status=''
     if(disconnected!==seat?.id){
       disconnected=null
-      announcement.textContent=''
+      announce('')
     }
     if(!seat || pending?.room!==seat.id)pending=null
     if(seat){
@@ -140,10 +178,10 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
     }
     if(next==='retry' && disconnected!==seat.id){
       disconnected=seat.id
-      announcement.textContent='Connection lost. Reconnecting to the live club.'
+      announce('Connection lost. Reconnecting to the live club.')
     }else if(next==='live' && disconnected===seat.id){
       disconnected=null
-      announcement.textContent='Live club connection restored.'
+      announce('Live club connection restored.')
     }
     if(status===next)return
     status=next
@@ -171,11 +209,14 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
     return seat?'Shared flag':'Club flag'
   }
   function changed(old){
+    if(seat && old?.id===seat.id && old.round===seat.round && !pending)
+      queueRemote(club.patches.length-readPass(old.code).patches.length)
     if(!seat || old?.id!==seat.id){
       refresh();observe();role='member'
     }else if(old.round!==seat.round || old.activityRev!==seat.activityRev){
       refresh()
       message=old.round!==seat.round?'A new flag is open.':'The leader changed the activity.'
+      announce(message)
     }else if(old.styleRev===seat.styleRev && club.patches.length<100 && (!detail || detail==='share')){
       // Preserve the in-progress challenge, pointer target, open picker and
       // keyboard focus while another player fills a spot.
@@ -206,7 +247,9 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
     watch.pause()
     lock(true)
     if(action==='patch')remember(target.id,fields)
-    root.querySelector('.ch-result').textContent=action==='patch'?'Adding your patch…':'Saving…'
+    const progress=action==='patch'?'Adding your patch…':'Saving…'
+    root.querySelector('.ch-result').textContent=progress
+    announce(progress)
     let confirmed=false
     try{
       const response=await requestClub(action,target,fields,controller.signal)
@@ -325,7 +368,7 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
     if(pending && seat)return head('Awaiting confirmation','Check your '+title(pending.emblem).toLowerCase()+' patch')+
       '<p class="ch-soft">We lost the reply. Retry the same turn to confirm its place without adding it twice.</p>'+primary('retry','Check this patch')
     if (step==='saved') return `<div class="ch-turn">${head('Pin saved · This device',n===100?'The flag is complete!':'Your patch is on the flag')}
-      <div class="ch-post">${badge(patch)}<div class="ch-ticket"><strong>${title(patch)} pin</strong>
+      <div class="ch-post">${enamelPin(patch)}<div class="ch-ticket"><strong>${title(patch)} pin</strong>
       <span class="ch-soft">${state.pins.length} of 3 designs in your locker</span></div></div>
       ${n===100 ? primary('download','Save the flag') : primary('repeat','Next turn')}</div>`
     if(n===100) return head('All 100 patches','Your club made it!')+
@@ -346,7 +389,7 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
         choices('Choose the new leader',['Home','Tie','Away'].map((t,i)=>button('answer-'+i,t)).join(''))
     }
     return '<div class="ch-turn">'+head(club.game?'Challenge complete':'Dali’s studio · Free',n===99?'Finish the club flag':'Add a patch to the flag')+
-      choices('Your patch',emblems.map(k=>button(k,motif(k)+title(k),patch===k)).join(''),true)+
+      choices('Your patch',emblems.map(k=>button(k,patchSymbol(k)+title(k),patch===k)).join(''),true)+
       primary('add','Add my patch')+'</div>'
   }
   function studio(){
@@ -429,15 +472,15 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
             <div class="ch-flag">${flagPreview(club.patches)}</div>
             ${ornaments(club.extras)}
             <img class="ch-artist" src="media/crew-${['dali','phil','b'][club.game]}.webp" alt="${['Dali Palette','OC Phil','Coach B'][club.game]}">
-            ${n===100 ? '<div class="ch-pin">'+badge(club.patches.at(-1))+'</div>' : ''}
+            ${n===100 ? '<div class="ch-pin">'+lockerPin(club.patches.at(-1))+'</div>' : ''}
           </figure>
-          <div><div class="ch-line" aria-live="polite" aria-atomic="true"><span class="ch-stat">${flagLabel()}</span><span class="ch-stat ch-accent">${n} of 100 patches</span></div>
+          <div><div class="ch-line"><span class="ch-stat">${flagLabel()}</span><span class="ch-stat ch-accent">${n} of 100 patches</span></div>
           <div class="ch-meter"><div style="width:${n}%"></div></div></div>
         </div>
         <div class="ch-step">${text}
           <div class="ch-feedback">
             ${seat && !tools && !detail?'<span data-house-sync>'+connectionText()+'</span>':''}
-            <div class="ch-result" role="status" aria-live="polite"></div>
+            <div class="ch-result"></div>
             ${patchTurn?'<p class="ch-soft ch-tip">Collect one pin per design in your locker. You can use a design again.</p>':''}
           </div>
           ${!detail?'<div class="ch-deck">'+(mine() && liveEnabled && !seat && !tools?button('open','Go live with your group'):'')+
@@ -447,7 +490,7 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
           ${houseStore.temporary()?'<p class="ch-caption">Storage unavailable. Changes last for this tab only.</p>':''}
         </div>
       </div>
-      <footer class="ch-upnext"><div><span class="ch-brow">My keepsakes</span><p>${state.pins.length} of 3 pins · ${state.archive.length} finished flags</p></div>
+      <footer class="ch-upnext"><div><span class="ch-brow">My keepsakes</span><p>${state.pins.length} of 3 pins · ${state.archive.length} finished flag${state.archive.length===1?'':'s'}</p></div>
         <div class="ch-row">${state.archive.length?button('gallery','Flag gallery'):''}<button type="button" data-go="locker">Locker →</button></div>
       </footer>
     </section>`
@@ -472,6 +515,7 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
       if(control && (control.getBoundingClientRect().top<0 || control.getBoundingClientRect().bottom>window.innerHeight-75))
         control.scrollIntoView({block:'center'})
     }
+    if(!background && message)announce(message)
   }
   function decorationNames(){
     return club.extras.map(key=>decoration[key]).join(', ') || 'bare room'
@@ -504,7 +548,7 @@ export function mountHouse(main,{pass,toast,liveEnabled=false}) {
       if (visitor) visitor=result.club
       write(mine() || visitor ? result.profile : followClub(result.profile,result.club,true))
       step='saved'
-      message=title(patch)+' saved. '+club.patches.length+' of 100 patches.'
+      message=title(patch)+' pin saved. '+(club.patches.length===100?'The flag is complete.':club.patches.length+' of 100 patches.')
       return club.patches.length===100?'download':'repeat'
     }
     if(key==='repeat'){refresh();return [patch,'hide','answer-0'][club.game]}

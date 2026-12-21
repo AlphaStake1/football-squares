@@ -33,16 +33,27 @@ export function crestIcon(index=0){
   </svg>`
 }
 
-export function badge(key, paper = false) {
-  const tip = paper ? '#e6975f' : '#e8b65b'
-  return `<svg viewBox="-50 -50 100 107" aria-hidden="true">
-    <path d="M-32 18h65l-4 37-16-10L0 55l-14-10-16 10Z" fill="#ad613d" stroke="#3c2333" stroke-width="3"/>
-    <circle r="44" fill="#8c4f32" cy="4"/><circle r="44" fill="${tip}" stroke="#ffdf90" stroke-width="2"/>
-    <circle r="37" fill="#152841"/><circle r="32" stroke="#f9c773" fill="none" stroke-dasharray="2 4" stroke-width="2"/>
-    <path d="M-22-8v20l22 14 22-14V-8L0-21z" fill="#248181" stroke="#8cdcd0" stroke-width="1.8"/>
-    <g color="#ffeab3" transform="scale(1.5)">${mark(key)}</g>
-    <path d="M-33-29Q0-48 33-29" fill="none" stroke="#fff0c4" stroke-width="3" opacity=".8"/>
-  </svg>`
+const silhouettes = {
+  ball: '<path fill-rule="evenodd" transform="rotate(-38 12 12)" d="M1.2 12C4.8 3.8 19.2 3.8 22.8 12C19.2 20.2 4.8 20.2 1.2 12ZM5.6 8.2C4.3 10.6 4.3 13.4 5.6 15.8L6.9 15.1C5.9 13.1 5.9 10.9 6.9 8.9ZM18.4 8.2L17.1 8.9C18.1 10.9 18.1 13.1 17.1 15.1L18.4 15.8C19.7 13.4 19.7 10.6 18.4 8.2ZM7.4 11.3H8.6V9.4H9.9V11.3H11.35V9.4H12.65V11.3H14.1V9.4H15.4V11.3H16.6V12.7H15.4V14.6H14.1V12.7H12.65V14.6H11.35V12.7H9.9V14.6H8.6V12.7H7.4Z"/>',
+  star: '<path d="M12 1.4L15.1 8.1L22.4 9.1L17.1 14.2L18.4 21.5L12 18L5.6 21.5L6.9 14.2L1.6 9.1L8.9 8.1Z"/>',
+  bolt: '<path d="M13.2 1.2H20.4L14.2 9.4H20.5L7.4 22.8L10.4 13.2H4.2Z"/>'
+}
+
+export function patchSymbol(key) {
+  return '<svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="currentColor">' + (Object.hasOwn(silhouettes,key) ? silhouettes[key] : silhouettes.star) + '</svg>'
+}
+
+// Every pin has the same navy well, independent of club and collection order.
+export const navy = '#13243E'
+
+export function lockerPin(key) {
+  const k = Object.hasOwn(silhouettes, key) ? key : 'star'
+  const sym = silhouettes[k]
+  return `<svg aria-hidden="true" width="44" height="44" viewBox="0 0 48 48">
+  <circle cx="24" cy="24" r="22.5" fill="#7D5614" stroke="#202442" stroke-width="2"/>
+  <circle cx="24" cy="24" r="18.2" fill="${navy}" stroke="#F4C86B" stroke-width="1.3"/>
+  <g transform="translate(11.5 11.5) scale(1.04)" fill="#FFF5DC">${sym}</g>
+</svg>`
 }
 
 // The final empty spot is on the lower edge. This flag has no board owners or scoring digits.
